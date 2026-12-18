@@ -52,6 +52,9 @@ test("Gate K-line pipeline checks cache continuity and latest closed candle",asy
  assert.ok(c.includes("function closed("));
  assert.ok(c.includes("calculateVegasEma(done)"));
  assert.ok(c.includes("indexedDB.open(DB_NAME,DB_VERSION)"));
+ assert.ok(c.includes("scheduleRepairRetry(item,tf)"));
+ assert.ok(c.includes('if(!ok){emit("repair-incomplete"'));
+ assert.ok(c.includes("retryAttempts.delete(key)"));
 });
 test("timeframe embedded script parses",async()=>{
  const s=await read("modules/timeframe-switch/index.html"),a=s.indexOf("<script>"),b=s.indexOf("</script>",a);
