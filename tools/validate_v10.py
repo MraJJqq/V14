@@ -196,7 +196,7 @@ if "hasLatestCoverage" not in controller or "latest-verified" not in controller:
     fail("latest candle integrity verification is missing")
 if "latest-verified" not in controller:
     fail("successful gap repair does not mark the series verified")
-if 'DB_NAME="vegas-v9-market-cache"' not in controller:
+if 'DB_NAME="vegas-v14-market-cache"' not in controller:
     fail("Gate IndexedDB namespace is not V10-isolated")
 
 controller = (ROOT / "kline/gate-kline-controller.js").read_text(encoding="utf-8")
@@ -258,8 +258,8 @@ backfill_source = (ROOT / "kline/backfill/v10-backfill-system.js").read_text(enc
 if f'gate-kline-controller.js?v={CONTROLLER_SYNC_VERSION}' not in backfill_source:
     fail("backfill engine imports a stale Gate K-line controller module")
 websocket_source = (ROOT / "kline/gate-websocket-subscriptions.js").read_text(encoding="utf-8")
-if '["1d","D"]' not in websocket_source or "websocket-hourly-daily-aggregation" in controller:
-    fail("native D must subscribe to Gate 1d and must never be synthesized from 1H updates")
+if any(token not in websocket_source for token in ['["15m","15m"]', '["30m","30m"]', '["1h","1H"]', '["4h","4H"]', '["8h","8H"]']):
+    fail("V14 must subscribe to all five native Gate timeframe feeds")
 selection_source = controller[controller.find("async function select(nextSymbol,nextContract,tf=timeframe){"):]
 paired_cache_read = "const [cached,cachedEmaPayload]=await Promise.all([read(key),cachedEmaPromise])"
 paired_cache_paint = "render(candles,token,tf,displayEma,false,false)"
@@ -314,16 +314,16 @@ if 'TASKS="tasks"' not in backfill or "function writeTask(db,task)" not in backf
 if "scheduleRetry" not in backfill or "retryTimer" not in backfill or "latestCoveragePresent" not in backfill:
     fail("failed historical and stale latest-tail tasks must retry through the backfill queue")
 
-# The shared timeframe system is fixed to five periods, including 2H aggregation.
+# The visible V14 timeframe wheel contains five native Gate periods.
 timeframe = (ROOT / "modules/timeframe-switch/index.html").read_text(encoding="utf-8")
 runtime = (ROOT / "modules/v10-runtime.js").read_text(encoding="utf-8")
 logo = (ROOT / "modules/logo/logo.js").read_text(encoding="utf-8")
 controller = (ROOT / "kline/gate-kline-controller.js").read_text(encoding="utf-8")
 for label, source in (("timeframe selector", timeframe), ("runtime", runtime), ("logo countdown", logo), ("K-line controller", controller)):
-    if '"2H"' not in source and "'2H'" not in source and '>2H<' not in source:
-        fail(f"{label} does not include the 2H timeframe")
-if not re.search(r"var P=\['𝟏𝐇','𝟐𝐇','𝟒𝐇','𝟖𝐇','𝐃'\]", timeframe):
-    fail("timeframe wheel must retain the supplied five-period order")
+    if any(period not in source for period in ("15m", "30m", "1H", "4H", "8H")):
+        fail(f"{label} does not include all five V14 timeframes")
+if not re.search(r"var P=\['𝟏𝟓𝐦','𝟑𝟎𝐦','𝟏𝐇','𝟒𝐇','𝟖𝐇'\]", timeframe):
+    fail("timeframe wheel must retain the V14 five-period order")
 if "VEGAS_TIMEFRAME_CHANGE" not in timeframe or "VEGAS_TIMEFRAME_INTERACTION" not in timeframe or "VEGAS_TIMEFRAME_SET" not in timeframe:
     fail("timeframe wheel interaction and synchronization bridge is incomplete")
 if "VEGAS_TIMEFRAME_CHANGE" not in runtime or "VEGAS_TIMEFRAME_INTERACTION" not in runtime:
@@ -348,14 +348,14 @@ universe_source = (ROOT / "modules/shared/universe-v10.js").read_text(encoding="
 if "category:index<" in universe_source or "...item,index" not in universe_source:
     fail("instrument categories must come from explicit catalog fields, not array positions")
 
-# Guard the 15-symbol local instrument pool.
+# Guard the 11-symbol V14 instrument pool.
 catalog = (ROOT / "modules/shared/instrument-catalog.js").read_text(encoding="utf-8")
 catalog_symbols = re.findall(r'\["([A-Z0-9]+)","[A-Z0-9]+USDT"', catalog)
-if len(catalog_symbols) != 15 or len(set(catalog_symbols)) != 15:
-    fail(f"local instrument catalog must contain exactly 15 unique symbols; found {len(catalog_symbols)}")
+if len(catalog_symbols) != 11 or len(set(catalog_symbols)) != 11:
+    fail(f"local instrument catalog must contain exactly 11 unique symbols; found {len(catalog_symbols)}")
 runtime = (ROOT / "modules/v10-runtime.js").read_text(encoding="utf-8")
-if "INSTRUMENTS.length!==15" not in runtime:
-    fail("V10 runtime must use the 15-symbol local pool")
+if "INSTRUMENTS.length!==11" not in runtime:
+    fail("V14 runtime must use the 11-symbol local pool")
 
 
 # The browser K-line system is local-cache-only; no cloud publisher or snapshot consumer remains.
