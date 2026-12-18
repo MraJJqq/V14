@@ -1,10 +1,10 @@
 /*
- * VEGAS V10 app-shell cache.
+ * VEGAS V14 app-shell cache.
  * Network-first for navigations and static assets keeps Home Screen launches
  * current when online. Cached assets are fallback-only when the network fails.
  * Market data, IndexedDB and user settings are never cached or cleared here.
  */
-const RELEASE = "v10-20261213-01";
+const RELEASE = "v14-20261219-01";
 const CACHE_PREFIX = "vegas-v14-static-";
 const CACHE_NAME = CACHE_PREFIX + RELEASE;
 const STATIC_DESTINATIONS = new Set(["script", "style", "image", "font"]);
