@@ -30,7 +30,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
  async function serverTime(){try{const x=await request("/spot/time",{});if(Number(x.server_time)>0)serverOffset=Number(x.server_time)*1000-Date.now();}catch{}}
  async function fetchHistory(contract,tf,from,to){
   const rows=[];let cursor=from,guard=0;
-  while(cursor<=to&&guard++<10000&&!destroyed){const end=Math.min(to,cursor+TF[tf]*(PAGE-1));const page=await request("/futures/usdt/candlesticks",{contract,interval:WS[tf],from:cursor,to:end,timezone:"utc8",limit:PAGE}).catch(async e=>{throw e;});if(!Array.isArray(page))throw new Error("Gate candlestick payload invalid");if(!page.length)break;for(const x of page){const n=normalize(x);if(n)rows.push(n);}const max=Math.max(...page.map(x=>Number(x.t)||0));if(max<cursor||max>=end)cursor=end+TF[tf];else cursor=max+TF[tf];if(page.length<PAGE)break;await wait(80);}
+  while(cursor<=to&&guard++<10000&&!destroyed){const end=Math.min(to,cursor+TF[tf]*(PAGE-1));const page=await request("/futures/usdt/candlesticks",{contract,interval:WS[tf],from:cursor,to:end,timezone:"utc8"}).catch(async e=>{throw e;});if(!Array.isArray(page))throw new Error("Gate candlestick payload invalid");if(!page.length)break;for(const x of page){const n=normalize(x);if(n)rows.push(n);}const max=Math.max(...page.map(x=>Number(x.t)||0));if(max<cursor||max>=end)cursor=end+TF[tf];else cursor=max+TF[tf];if(page.length<PAGE)break;await wait(80);}
   return merge(rows);
  }
  async function repair(item,tf,force=false){
