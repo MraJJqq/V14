@@ -784,7 +784,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
      candles=merge(snapshot.candles||[]);loadedKey=key;complete=isHistorySnapshotVerified(snapshot,candles,timeframe);
      render(candles,selection,timeframe,emaValues||null,emaResult.deferred);
     }
-    if(ACTIVE_TIMEFRAMES.includes("2H")&&key.startsWith("gate-usdt:")&&key.endsWith(":1H")&&canWork()){
+    if(timeframe==="2H"&&key.startsWith("gate-usdt:")&&key.endsWith(":1H")&&canWork()){
      const sourceContract=key.slice(10,-3),hourlyRows=normalize(snapshot.candles,"1H");
      const closedPairs=aggregate2H(hourlyRows.slice(-8)),twoKey=keyOf(sourceContract,"2H");
      const twoSnapshot=await read(twoKey),byTime=new Map((twoSnapshot.candles||[]).map(row=>[row.t,row]));
