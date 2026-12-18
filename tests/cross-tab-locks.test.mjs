@@ -53,8 +53,8 @@ test("production IndexedDB fallback serializes same-origin lock holders without 
     active--;
   };
   await Promise.all([
-    withKlineNamedLock("vegas-v9-kline:SIM:1H", work, { failClosed: true }),
-    withKlineNamedLock("vegas-v9-kline:SIM:1H", work, { failClosed: true })
+    withKlineNamedLock("vegas-v14-kline:SIM:1H", work, { failClosed: true }),
+    withKlineNamedLock("vegas-v14-kline:SIM:1H", work, { failClosed: true })
   ]);
   assert.equal(maximum, 1, "IndexedDB-backed lease must serialize same-origin holders when navigator.locks is absent");
 });
