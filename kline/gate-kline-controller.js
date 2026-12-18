@@ -485,7 +485,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
  const hotSeriesCache=new Map(),HOT_SERIES_LIMIT=8;
  function getHotSeries(key){const value=hotSeriesCache.get(key);if(!value)return null;hotSeriesCache.delete(key);hotSeriesCache.set(key,value);return value}
  function setHotSeries(key,value){hotSeriesCache.delete(key);hotSeriesCache.set(key,value);while(hotSeriesCache.size>HOT_SERIES_LIMIT)hotSeriesCache.delete(hotSeriesCache.keys().next().value)}
- const hotCacheChannel=typeof BroadcastChannel!=="undefined"?new BroadcastChannel("vegas-v9-kline-cache-v1"):null;
+ const hotCacheChannel=typeof BroadcastChannel!=="undefined"?new BroadcastChannel("vegas-v14-kline-cache-v1"):null;
  if(hotCacheChannel)hotCacheChannel.onmessage=event=>{const key=event.data?.key;if(typeof key==="string"){hotSeriesCache.delete(key);EMA_DISPLAY_HOT_CACHE.delete(key)}};
  function broadcastHotCacheInvalidation(key){try{hotCacheChannel?.postMessage({key})}catch(_){}}
  async function getDB(){
@@ -590,7 +590,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
  }
  let symbol="",contract="",timeframe="4H",candles=[],twoHourHourly=[],complete=false,stopped=false,selection=0,writeTimer=0,loadedKey="";
  const pendingWrites=new Map(),requestControllers=new Set(),dailyRefreshJobs=new Map(),dailyRefreshAt=new Map(),dailyRefreshRetryTimers=new Map(),dailyRefreshRetryAttempts=new Map(),dailyRefreshFailures=new Set(),emaRepairTasks=new Map();
- const PENDING_WRITE_JOURNAL_KEY="vegas-v9-pending-kline-writes-v1",durablePendingWrites=new Map();
+ const PENDING_WRITE_JOURNAL_KEY="vegas-v14-pending-kline-writes-v1",durablePendingWrites=new Map();
  let pendingJournalWarning=false;
  function persistPendingWriteJournal(){
   try{
