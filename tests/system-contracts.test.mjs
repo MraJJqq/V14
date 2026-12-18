@@ -539,7 +539,7 @@ test("all-series realtime subscriptions and historical backfill are the only K-l
   assert.match(backfill,/verifyTwoHourSources\(sourcePlan,backDB,marketDB,emit,failed,onSeriesUpdated,reason==="integrity-mismatch",canWork\)/,
     "2H source verification must stop when the page becomes hidden");
   assert.match(controller,/async function ingestRealtime\(nextContract,tf,rawRows\)/);
-  assert.match(manager,/\[\["1h","1H"\],\["4h","4H"\],\["8h","8H"\],\["1d","D"\]\]/);
+  assert.match(manager,/\[\["15m","15m"\],\["30m","30m"\],\["1h","1H"\],\["4h","4H"\],\["8h","8H"\]\]/);
   assert.match(controller,/if\(tf==="D"\)[\s\S]*?refreshNativeDaily\(nextContract\)/);
   assert.doesNotMatch(controller,/async function updateLatest\(|async function repairGaps\(/);
   assert.match(controller,/aggregate2HLive|twoHourHourly/);
@@ -562,7 +562,7 @@ test("all-series realtime subscriptions and historical backfill are the only K-l
   assert.match(runtime,/maintenance\.run\("manual-refresh","gate-usdt:"\+state\.contract\+":"\+state\.timeframe\)/);
   assert.match(runtime,/maintenance\.run\("open"\)/);
   assert.match(runtime,/void selectSymbol\(sessionQueue\[logoIndex\]\.symbol\);runKlineMaintenance\(\)/);
-  assert.match(controller,/const TIMEFRAMES=Object\.freeze\(\["1H","2H","4H","8H","D"\]\)/);
+  assert.match(controller,/const ACTIVE_TIMEFRAMES=Object\.freeze\(\["15m","30m","1H","4H","8H"\]\)/);
   assert.match(runtime,/if\(INSTRUMENTS.length!==11/);
 });
 
