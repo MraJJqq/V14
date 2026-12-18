@@ -1,4 +1,4 @@
-const LOCK_DB = "vegas-v9-coordination-locks";
+const LOCK_DB = "vegas-v14-coordination-locks";
 const LOCK_DB_VERSION = 1;
 const LOCK_STORE = "locks";
 const LEASE_MS = 90000;
