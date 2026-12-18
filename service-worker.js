@@ -5,7 +5,7 @@
  * Market data, IndexedDB and user settings are never cached or cleared here.
  */
 const RELEASE = "v10-20261213-01";
-const CACHE_PREFIX = "vegas-v9-static-";
+const CACHE_PREFIX = "vegas-v14-static-";
 const CACHE_NAME = CACHE_PREFIX + RELEASE;
 const STATIC_DESTINATIONS = new Set(["script", "style", "image", "font"]);
 
