@@ -1,16 +1,16 @@
-/* V9 drawing engine: crayon texture + pause-based shape recognition. */
-export function mountV9DrawingTools({app,onModeChange=()=>{}}){
- if(!app)throw new TypeError("V9 drawing app root is required");
- const canvas=document.createElement("canvas");canvas.id="v9-drawing-layer";canvas.setAttribute("aria-label","交易图表绘图层");
+/* V10 drawing engine: crayon texture + pause-based shape recognition. */
+export function mountV10DrawingTools({app,onModeChange=()=>{}}){
+ if(!app)throw new TypeError("V10 drawing app root is required");
+ const canvas=document.createElement("canvas");canvas.id="v10-drawing-layer";canvas.setAttribute("aria-label","交易图表绘图层");
  const ctx=canvas.getContext("2d",{alpha:true});
- const bar=document.createElement("div");bar.id="v9-drawing-tools";
+ const bar=document.createElement("div");bar.id="v10-drawing-tools";
  bar.innerHTML='<button type="button" class="pd-btn" id="pd-pen" data-action="pen" aria-pressed="false" aria-label="画笔">✏️</button><button type="button" class="pd-btn off" id="pd-trash" data-action="clear" aria-label="清空">🗑️</button>';
  app.append(canvas,bar);
 
  let symbol="",enabled=false,dpr=Math.min(window.devicePixelRatio||1,2),strokes=[],active=null,activeId=null,destroyed=false,holdTimer=null;
  let viewW=1,viewH=1;
  const WIDTH=9,HOLD_MS=450,COLOR=[252,245,85];
- const key=()=> "vegas-v14-drawings:"+encodeURIComponent(symbol);
+ const key=()=> "vegas-v9-drawings:"+encodeURIComponent(symbol);
  const validSymbol=s=>typeof s==="string"&&/^[A-Z0-9_:-]{2,40}$/.test(s);
  const brushCanvas=document.createElement("canvas"),brushCtx=brushCanvas.getContext("2d");
  const tileCanvas=document.createElement("canvas");
@@ -98,31 +98,22 @@ export function mountV9DrawingTools({app,onModeChange=()=>{}}){
   for(const s of strokes)drawStroke(s);if(active)drawStroke(active);
   ctx.setTransform(1,0,0,1,0,0);
  }
- function save(){if(!symbol)return;try{localStorage.setItem(key(),JSON.stringify(strokes));}catch(e){console.warn("[VEGAS V9 drawing] save failed",e);}}
+ function save(){if(!symbol)return;try{localStorage.setItem(key(),JSON.stringify(strokes));}catch(e){console.warn("[VEGAS V10 drawing] save failed",e);}}
  function clearHold(){if(holdTimer!==null){clearTimeout(holdTimer);holdTimer=null;}}
  function finishActive(){clearHold();if(active?.points?.length){strokes.push(active);save();setInk(strokes.length>0);}active=null;activeId=null;}
  function resize(){
   const rect=app.getBoundingClientRect(),nextDpr=Math.min(window.devicePixelRatio||1,2),w=Math.max(1,rect.width),h=Math.max(1,rect.height);
-  const sizeChanged=viewW!==w||viewH!==h,dprChanged=dpr!==nextDpr;
-  const backingWidth=Math.max(1,Math.round(w*nextDpr)),backingHeight=Math.max(1,Math.round(h*nextDpr));
-  const backingChanged=canvas.width!==backingWidth||canvas.height!==backingHeight;
-  if(!sizeChanged&&!dprChanged&&!backingChanged)return;
-  if(sizeChanged){const sx=w/viewW,sy=h/viewH;const scalePoint=p=>({x:p.x*sx,y:p.y*sy});
+  if(viewW!==w||viewH!==h){const sx=w/viewW,sy=h/viewH;const scalePoint=p=>({x:p.x*sx,y:p.y*sy});
    const scaleShape=s=>{if(!s)return s;const z={...s};for(const k of ["a","b"])if(z[k])z[k]=scalePoint(z[k]);if(z.points)z.points=z.points.map(scalePoint);if(z.type==="ellipse"){z.cx*=sx;z.cy*=sy;z.rx*=sx;z.ry*=sy;}if(z.type==="arrow"){z.k*=Math.hypot(sx,sy)/Math.SQRT2;z.length*=Math.hypot(sx,sy)/Math.SQRT2;}return z;};
    strokes=strokes.map(s=>({...s,points:s.points.map(scalePoint),shape:scaleShape(s.shape)}));
    if(active)active={...active,points:active.points.map(scalePoint),shape:scaleShape(active.shape)};
    viewW=w;viewH=h;save();
   }
-  if(dprChanged){dpr=nextDpr;makeTile();brushKey="";}
-  if(canvas.width!==backingWidth)canvas.width=backingWidth;
-  if(canvas.height!==backingHeight)canvas.height=backingHeight;
-  const cssWidth=w+"px",cssHeight=h+"px";
-  if(canvas.style.width!==cssWidth)canvas.style.width=cssWidth;
-  if(canvas.style.height!==cssHeight)canvas.style.height=cssHeight;
-  redraw();
+  if(dpr!==nextDpr){dpr=nextDpr;makeTile();brushKey="";}canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
+  canvas.style.width=w+"px";canvas.style.height=h+"px";brushKey="";redraw();
  }
  function load(next){
-  cancelInteractionPointers();clearHold();active=null;symbol=validSymbol(next)?next:"";
+  clearHold();active=null;symbol=validSymbol(next)?next:"";
   try{const data=symbol?JSON.parse(localStorage.getItem(key())||"[]"):[];strokes=Array.isArray(data)?data.filter(s=>Array.isArray(s.points)&&s.points.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y))):[];}
   catch(_){strokes=[];}
   setInk(strokes.length>0);redraw();
@@ -284,6 +275,9 @@ export function mountV9DrawingTools({app,onModeChange=()=>{}}){
   if(destroyed)return;
   cancelInteractionPointers();
   resize();
+  // Force a fresh layout read for the toolbar and both hit targets after iOS rotation.
+  bar.getBoundingClientRect();
+  for(const button of bar.querySelectorAll("button"))button.getBoundingClientRect();
  }
  function destroy(){
   if(destroyed)return;cancelInteractionPointers();destroyed=true;clearHold();if(active?.points?.length){strokes.push(active);save();}
@@ -292,5 +286,5 @@ export function mountV9DrawingTools({app,onModeChange=()=>{}}){
   canvas.removeEventListener("pointerdown",down);canvas.removeEventListener("pointermove",move);canvas.removeEventListener("pointerup",up);canvas.removeEventListener("pointercancel",up);canvas.removeEventListener("lostpointercapture",up);
   canvas.remove();bar.remove();onModeChange(false);
  }
- return Object.freeze({setSymbol:load,cancelInteractions:cancelInteractionPointers,refreshLayout,destroy,get enabled(){return enabled;}});
+ return Object.freeze({setSymbol:load,refreshLayout,destroy,get enabled(){return enabled;}});
 }

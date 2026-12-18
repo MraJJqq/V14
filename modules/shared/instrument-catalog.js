@@ -1,18 +1,6 @@
 (function(root){
 "use strict";
-if(root.V14_INSTRUMENT_CATALOG)return;
-const DEFINITIONS=[
- ["BTC","BTC_USDT","Bitcoin","bitcoin","Core"],
- ["HYPE","HYPE_USDT","Hyperliquid","hyperliquid","Core"],
- ["XAU","XAU_USDT","Gold","gold","Core"],
- ["CL","CL_USDT","Crude Oil","crude-oil","Core"],
- ["SKHYNIX","SKHYNIX_USDT","SK hynix","sk-hynix","Stocks"],
- ["MU","MU_USDT","Micron Technology","micron","Stocks"],
- ["OPENAI","OPENAI_USDT","OpenAI","openai","Stocks"],
- ["MSFT","MSFT_USDT","Microsoft","microsoft","Stocks"],
- ["GOOGL","GOOGL_USDT","Alphabet","google","Stocks"],
- ["SPCX","SPCX_USDT","SpaceX","spacex","Stocks"],
- ["NVDA","NVDA_USDT","NVIDIA","nvidia","Stocks"]
-];
-root.V14_INSTRUMENT_CATALOG=Object.freeze(DEFINITIONS.map(([symbol,contract,name,logo,logoGroup],index)=>Object.freeze({symbol,contract,name,logo,logoGroup,index,category:logoGroup==="Stocks"?"美股巨头":"核心能源",signalSymbol:symbol==="SKHYNIX"?"SKHY":symbol})));
+if(root.V10_INSTRUMENT_CATALOG)return;
+const DEFINITIONS=[["MSFT","MSFTUSDT","Microsoft","microsoft","Stocks"],["GOOGL","GOOGLUSDT","Alphabet","google","Stocks"],["NVDA","NVDAUSDT","NVIDIA","nvidia","Stocks"],["OPENAI","OPENAIUSDT","OpenAI","openai","Stocks"],["MU","MUUSDT","Micron","micron","Stocks"],["SNDK","SNDKUSDT","SanDisk","sandisk","Stocks"],["SKHYNIX","SKHYUSDT","SK hynix","sk-hynix","Stocks"],["MRVL","MRVLUSDT","Marvell","marvell","Stocks"],["GLW","GLWUSDT","Corning","corning","Stocks"],["HOOD","HOODUSDT","Robinhood","robinhood","Stocks"],["SPCX","SPCXUSDT","SpaceX","spacex","Stocks"],["BTC","BTCUSDT","Bitcoin","bitcoin","Core"],["HYPE","HYPEUSDT","Hyperliquid","hyperliquid","Core"],["XAU","XAUUSDT","Gold","gold","Core"],["CL","CLUSDT","Crude Oil","crude-oil","Core"]];
+root.V10_INSTRUMENT_CATALOG=Object.freeze(DEFINITIONS.map(([symbol,contract,name,logo,logoGroup])=>Object.freeze({symbol,contract,name,logo,logoGroup,category:logoGroup==="Stocks"?"美股巨头":"核心能源",signalSymbol:symbol==="SKHYNIX"?"SKHY":symbol})));
 })(globalThis);

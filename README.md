@@ -1,31 +1,43 @@
-# VEGAS V14 · Gate.io
+# VEGAS V10
 
-V14 preserves the V13 presentation and interaction layer while replacing the market-data path with Gate.io USDT perpetual futures native REST and WebSocket feeds. V13 remains unchanged. Deployment is disabled until explicitly approved.
+独立重建的Vegas行情网页。源码与素材基线来自 [MraJJqq/Media](https://github.com/MraJJqq/Media)。
 
-## UI preservation
-- The V13 page shell, cards, logo module, drawing tools, K-line view, EMA overlay, responsive styles and interaction code are retained.
-- V14 only changes the instrument catalog binding, five-period wheel values and V14 storage/release namespaces.
-- No chart resampling or synthetic timeframe aggregation is used.
+## 五层最终架构
 
-## Market data
-- Instruments are validated against Gate `GET /api/v4/futures/usdt/contracts`.
-- Native intervals: `15m`, `30m`, `1h`, `4h`, `8h`.
-- Historical candles: `GET /api/v4/futures/usdt/candlesticks`, with UTC+8 alignment and bounded 2,000-candle time windows.
-- Live candles and tickers: `wss://fx-ws.gateio.ws/v4/ws/usdt`, channels `futures.candlesticks` and `futures.tickers`.
-- WebSocket heartbeat uses Gate's `futures.ping` / `futures.pong` protocol; subscription requests carry IDs for acknowledgement tracking.
-- K-lines are cached in V14 IndexedDB. Cache continuity, UTC+8 boundary alignment and latest-closed-candle time checks trigger automatic repair with bounded retry.
-- EMA is calculated locally from closed candles and cached separately from K-line rows.
+1. **数据层**：Gate 实时订阅 + 独立历史补齐。
+2. **缓存层**：统一 K 线缓存 + EMA 独立缓存。
+3. **显示层**：K 线、EMA 独立读取、独立显示，互不等待。
+4. **维护层**：必要的后台缺口修复和生命周期管理。
+5. **交互层**：保留轮播、手势、周期切换、绘图和动画。
 
-## Runtime layers
-1. **UI shell** — V13 presentation modules retained as the visual baseline.
-2. **V14 coordinator** — `modules/v14-runtime.js`; symbol/timeframe transitions and lifecycle.
-3. **Gate transport** — `kline/gate-websocket-subscriptions.js`; native candle/ticker feeds, heartbeat, acknowledgements and reconnect.
-4. **Series controller** — `kline/gate-kline-controller.js`; REST history, IndexedDB, UTC+8 integrity checks, background repair and EMA cache.
-5. **Indicators and rendering** — existing V13 EMA engine and chart renderer, fed by the Gate controller.
-6. **Isolation** — V14 IndexedDB, localStorage, service-worker cache, updater and drawing/viewport keys.
+## 保留的界面系统
 
-## Validate
-- Node.js 22+: `npm test`.
-- GitHub Actions runs static and contract tests on each push.
-- Real contract availability, live exchange responses, browser rendering and long-running reconnect behavior still require a live browser/device verification. Static CI cannot prove those runtime properties.
-- Automatic deployment is disabled. Do not deploy until the full live verification and explicit approval are complete.
+- Logo、背景、15 张行情卡片。
+- K 线与 EMA 独立绘制层。
+- 周期选择与视窗拖动、缩放、最新端定位和状态恢复。
+- 全屏动态适配、PWA 和 Service Worker。
+
+全屏适配、Gate访问、IndexedDB、生命周期和页面协调属于各层共享的基础设施，不另建平行数据链。
+
+## 数据约束
+
+- Gate USDT永续，15个品种，五个周期：1H、2H、4H、8H、D。
+- 1H、4H、8H使用Gate原生WebSocket实时订阅。
+- D由WebSocket消息触发Gate原生UTC+8日线REST读取。
+- 2H由完整对齐的1H真实K线聚合。
+- 历史分页获取交易所实际可提供的全部历史；单次REST请求最多2,000根，不设置总根数或年限上限。
+- EMA参数：12、36、43、144、169、576、676。
+- K线和EMA独立读取、独立绘制，共享时间索引与视窗坐标。
+- 缓存优先；验证、重算、历史补齐均在后台，不阻塞前台显示。
+- 不补造数据、不插值、不平移时间戳。
+- IndexedDB不可用时不误报历史完成。
+
+## 运行架构
+
+唯一K线数据输入为实时订阅和独立历史补齐，两者写入统一K线缓存。EMA由缓存K线独立计算并写入EMA缓存。禁止额外K线定时巡检、第二套历史队列和重复REST轮询。
+
+具体触发规则、数据流和验收标准见 [OPERATING-FLOWS.md](./OPERATING-FLOWS.md)。
+
+## 验证与部署
+
+CI运行现有Node测试和静态资源校验；GitHub Pages仅从main分支部署。

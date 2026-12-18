@@ -12,8 +12,8 @@ var CRUISE_MS=0;   // 巡航时最小帧间隔（0=不限帧）
 var FLUSH_MS=250;   // 行情文字最多每 250ms 写一次 DOM
 /* ================================= */
 
-var CATALOG=window.V14_INSTRUMENT_CATALOG;
-if(!Array.isArray(CATALOG)||CATALOG.length<1)throw new Error("V14 instrument catalog unavailable");
+var CATALOG=window.V10_INSTRUMENT_CATALOG;
+if(!Array.isArray(CATALOG)||CATALOG.length!==15)throw new Error("V10 instrument catalog unavailable");
 
 /* 性能 CSS：独立图层 + 隔离布局（不用 paint 包含，避免裁掉发光/阴影） */
 var perfCss=document.createElement("style");
@@ -76,18 +76,12 @@ var needFlush=false,lastFlush=0;
 function flushVisible(){for(var k=0;k<N;k++){if(!hid[k]&&dirty[k])flush(k)}}
 
 var Wd=0,Hd=0,bs=1,Rx=1,Ry=0,x0=0,y0=0;
-var baseDpr=window.devicePixelRatio||1,lastDpr=baseDpr;
 function layout(force){
-  /* Use the rendered viewport box, matching the drawing toolbar's resize basis. */
-  var viewportRect=vp.getBoundingClientRect();
-  var nextWidth=viewportRect.width,nextHeight=viewportRect.height;
-  var nextDpr=window.devicePixelRatio||baseDpr;
-  if(!force&&nextWidth===Wd&&nextHeight===Hd&&nextDpr===lastDpr)return;
-  Wd=nextWidth;Hd=nextHeight;lastDpr=nextDpr;
+  var nextWidth=vp.clientWidth,nextHeight=vp.clientHeight;
+  if(!force&&nextWidth===Wd&&nextHeight===Hd)return;
+  Wd=nextWidth;Hd=nextHeight;
   A=SHOW*step;
-  /* Browser page zoom changes CSS viewport size and DPR together. Normalize only card scale; keep viewport coordinates untouched. */
-  var zoomRatio=(window.devicePixelRatio||baseDpr)/baseDpr;
-  var cw=Math.min(Wd/7.6,Hd*1.6)*zoomRatio;
+  var cw=Math.min(Wd/7.6,Hd*1.6);
   bs=cw/W;
   Rx=cw*1.08/step;
   Ry=CURVE*Hd/(1-Math.cos(A));
@@ -181,8 +175,8 @@ function end(e){
   pid=-1;
   if(drag){
     drag=false;window.parent.postMessage({type:"VEGAS_CARD_INTERACTION",active:false},location.origin);pos+=(cx-lx)/Rx;
-    if(e.type==="pointerup"){var v=fling(performance.now());vel=v>FLING_MAX?FLING_MAX:v<-FLING_MAX?-FLING_MAX:v;setDir()}
-    else{vel=0;sn=0}
+    var v=fling(performance.now());vel=v>FLING_MAX?FLING_MAX:v<-FLING_MAX?-FLING_MAX:v;
+    setDir();
   }else if(e.type==="pointerup"){
     var hit=document.elementFromPoint(e.clientX,e.clientY),card=hit&&hit.closest?hit.closest(".c"):null;
     if(tapSymbol&&card&&card.dataset.symbol===tapSymbol)window.parent.postMessage({type:"VEGAS_CARD_SELECT",symbol:tapSymbol},location.origin);
@@ -206,14 +200,7 @@ ring.addEventListener("wheel",function(e){
 /* 系统事件（变量先声明，修复 intersectionObserver 被重置为 null 的 bug） */
 var lr=0,intersectionObserver=null,resizeObserver=null,orientationRaf=0;
 function relayout(){lr=0;layout();wake()}
-function cancelInteractionPointers(){
-  var activePointer=pid,wasDragging=drag;
-  pid=-1;drag=false;tapSymbol=null;vel=0;sn=0;
-  if(wasDragging)window.parent.postMessage({type:"VEGAS_CARD_INTERACTION",active:false},location.origin);
-  if(activePointer!==-1){try{if(ring.hasPointerCapture(activePointer))ring.releasePointerCapture(activePointer)}catch(_){}}
-}
 function refreshAfterOrientation(){
-  cancelInteractionPointers();
   if(orientationRaf)cancelAnimationFrame(orientationRaf);
   orientationRaf=requestAnimationFrame(function(){
     orientationRaf=requestAnimationFrame(function(){
@@ -221,29 +208,14 @@ function refreshAfterOrientation(){
     });
   });
 }
-document.addEventListener("visibilitychange",function(){cancelInteractionPointers();if(document.hidden)stop();else wake()});
-window.addEventListener("pagehide",function(){cancelInteractionPointers();stop();if(intersectionObserver)intersectionObserver.disconnect();if(resizeObserver)resizeObserver.disconnect()});
-window.addEventListener("pageshow",function(){cancelInteractionPointers();if(intersectionObserver)intersectionObserver.observe(ring);if(resizeObserver)resizeObserver.observe(vp);wake()});
+document.addEventListener("visibilitychange",function(){if(document.hidden)stop();else wake()});
+window.addEventListener("pagehide",function(){stop();if(intersectionObserver)intersectionObserver.disconnect();if(resizeObserver)resizeObserver.disconnect()});
+window.addEventListener("pageshow",function(){if(intersectionObserver)intersectionObserver.observe(ring);if(resizeObserver)resizeObserver.observe(vp);wake()});
 if("IntersectionObserver" in window){intersectionObserver=new IntersectionObserver(function(en){vis=en[0].isIntersecting;if(vis)wake()});intersectionObserver.observe(ring)}
-/* 布局：保留 ResizeObserver，并补齐绘图工具栏同类的视口事件响应 */
-var viewportRaf1=0,viewportRaf2=0;
-function refreshAfterViewportChange(){
-  if(viewportRaf1)cancelAnimationFrame(viewportRaf1);
-  if(viewportRaf2)cancelAnimationFrame(viewportRaf2);
-  viewportRaf1=requestAnimationFrame(function(){
-    viewportRaf1=0;
-    viewportRaf2=requestAnimationFrame(function(){
-      viewportRaf2=0;
-      layout();
-      wake();
-    });
-  });
-}
-window.addEventListener("resize",refreshAfterViewportChange,{passive:true});
-window.addEventListener("orientationchange",refreshAfterOrientation,{passive:true});
-if(window.visualViewport)window.visualViewport.addEventListener("resize",refreshAfterViewportChange,{passive:true});
+/* 布局只保留 ResizeObserver + 一次旋转修正，去掉重复的 resize 监听 */
+window.addEventListener("orientationchange",refreshAfterOrientation);
 if("ResizeObserver" in window){resizeObserver=new ResizeObserver(function(){if(!lr)lr=requestAnimationFrame(relayout)});resizeObserver.observe(vp)}
-else if(!window.visualViewport)window.addEventListener("resize",function(){if(!lr)lr=requestAnimationFrame(relayout)},{passive:true});
+else window.addEventListener("resize",function(){if(!lr)lr=requestAnimationFrame(relayout)});
 
 /* 随机轮播顺序 */
 window.setCardOrder=function(symbols){
