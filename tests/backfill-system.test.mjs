@@ -96,14 +96,14 @@ test("sparse recovery continues repairing later gaps when an earlier timestamp i
 const response = rows => ({ok:true,status:200,headers:{get:()=>null},json:async()=>rows});
 async function openMarketDB(){
  return new Promise((resolve,reject)=>{
-  const req=indexedDB.open("vegas-v9-market-cache",3);
+  const req=indexedDB.open("vegas-v14-market-cache",3);
   req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains("candleRows")){const s=db.createObjectStore("candleRows",{keyPath:"id"});s.createIndex("series","series",{unique:false})}if(!db.objectStoreNames.contains("seriesMeta"))db.createObjectStore("seriesMeta",{keyPath:"id"});if(!db.objectStoreNames.contains("emaRows")){const s=db.createObjectStore("emaRows",{keyPath:"id"});s.createIndex("series","series",{unique:false})}if(!db.objectStoreNames.contains("candles"))db.createObjectStore("candles",{keyPath:"id"})};
   req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
  });
 }
 async function openBackfillDB(){
  return new Promise((resolve,reject)=>{
-  const req=indexedDB.open("vegas-v9-backfill",2);
+  const req=indexedDB.open("vegas-v14-backfill",2);
   req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains("tasks"))db.createObjectStore("tasks",{keyPath:"id"});if(!db.objectStoreNames.contains("staging")){const s=db.createObjectStore("staging",{keyPath:"id"});s.createIndex("series","series",{unique:false})}if(!db.objectStoreNames.contains("locks"))db.createObjectStore("locks",{keyPath:"id"})};
   req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
  });
@@ -436,7 +436,7 @@ test("partial database startup failure releases the already-open backfill databa
   assert.equal(calls,2);
   indexedDB.open=originalOpen;
   const db=await new Promise((resolve,reject)=>{
-   const req=indexedDB.open("vegas-v9-backfill",3);
+   const req=indexedDB.open("vegas-v14-backfill",3);
    const timer=setTimeout(()=>reject(new Error("backfill DB remained blocked by leaked connection")),250);
    req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains("upgrade-probe"))req.result.createObjectStore("upgrade-probe")};
    req.onsuccess=()=>{clearTimeout(timer);resolve(req.result)};
@@ -445,7 +445,7 @@ test("partial database startup failure releases the already-open backfill databa
   });
   db.close();
   await new Promise((resolve,reject)=>{
-   const req=indexedDB.deleteDatabase("vegas-v9-backfill");
+   const req=indexedDB.deleteDatabase("vegas-v14-backfill");
    req.onsuccess=resolve;req.onerror=()=>reject(req.error);req.onblocked=()=>reject(new Error("backfill DB deletion blocked after connection cleanup test"));
   });
  }finally{indexedDB.open=originalOpen;system.destroy()}
@@ -455,7 +455,7 @@ test("partial database startup failure releases the already-open backfill databa
 test("lease renewal failure aborts the current scan and automatically reacquires the lease", async()=>{
  const events=[],originalFetch=globalThis.fetch,originalSetInterval=globalThis.setInterval,originalClearInterval=globalThis.clearInterval,originalSetTimeout=globalThis.setTimeout;
  const externalDB=await new Promise((resolve,reject)=>{
-  const req=indexedDB.open("vegas-v9-backfill",2);
+  const req=indexedDB.open("vegas-v14-backfill",2);
   req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains("tasks"))db.createObjectStore("tasks",{keyPath:"id"});if(!db.objectStoreNames.contains("staging")){const s=db.createObjectStore("staging",{keyPath:"id"});s.createIndex("series","series",{unique:false})}if(!db.objectStoreNames.contains("locks"))db.createObjectStore("locks",{keyPath:"id"})};
   req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
  });
