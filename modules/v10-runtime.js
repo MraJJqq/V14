@@ -15,19 +15,19 @@ let pageLifecycle=null;
 const isRuntimeHidden=()=>pageLifecycle?pageLifecycle.isSuspended():document.hidden;
 const app=document.getElementById("app"),rollingFrame=document.getElementById("rolling-cards-frame");
 const logoFrame=document.getElementById("logo-frame"),timeframeFrame=document.getElementById("timeframe-frame");
-const klineHost=document.getElementById("kline-host"),STORAGE="vegas-v9-selected-timeframe",RANDOM_START="vegas-v9-last-random-start";
+const klineHost=document.getElementById("kline-host"),STORAGE="vegas-v14-selected-timeframe",RANDOM_START="vegas-v14-last-random-start";
 let timeframe="4H",destroyed=false,logoIndex=0,rotationTimer=null,transitionTimer=null,interactionResumeTimer=null,userRotationPaused=false;
 let transitionActive=false,activeTarget=null,queuedTarget=null,transitionRun=0;
 let quoteBusy=false,foregroundInterval=null,quoteAbort=null;
 const interactionLocks=new Set();
-try{let saved=localStorage.getItem(STORAGE);if(!["1H","2H","4H","8H","D"].includes(saved)){const legacy=localStorage.getItem("vegas-v6-selected-timeframe");if(["1H","2H","4H","8H","D"].includes(legacy)){saved=legacy;localStorage.setItem(STORAGE,saved)}}if(["1H","2H","4H","8H","D"].includes(saved))timeframe=saved}catch(_){}
+try{let saved=localStorage.getItem(STORAGE);if(!["15m","30m","1H","4H","8H"].includes(saved)){const legacy=localStorage.getItem("vegas-v6-selected-timeframe");if(["15m","30m","1H","4H","8H"].includes(legacy)){saved=legacy;localStorage.setItem(STORAGE,saved)}}if(["15m","30m","1H","4H","8H"].includes(saved))timeframe=saved}catch(_){}
 let sessionQueue=[...createSessionQueue()],previous="";
 try{previous=localStorage.getItem(RANDOM_START)||"";if(!previous){const legacy=localStorage.getItem("vegas-v6-last-random-start")||"";if(INSTRUMENTS.some(item=>item.symbol===legacy)){previous=legacy;localStorage.setItem(RANDOM_START,legacy)}}}catch(_){}
 const firstIndex=sessionQueue.findIndex(item=>item.symbol!==previous);
 if(firstIndex>0)sessionQueue=[...sessionQueue.slice(firstIndex),...sessionQueue.slice(0,firstIndex)];
 else if(firstIndex<0&&sessionQueue.length>1)sessionQueue.push(sessionQueue.shift());
 try{localStorage.setItem(RANDOM_START,sessionQueue[0].symbol)}catch(_){}
-if(INSTRUMENTS.length!==15||Object.keys(GATE_CONTRACTS).length!==INSTRUMENTS.length)throw new Error("V10 instrument universe mismatch");
+if(INSTRUMENTS.length!==11||Object.keys(GATE_CONTRACTS).length!==INSTRUMENTS.length)throw new Error("V10 instrument universe mismatch");
 const GATE_INSTRUMENTS=INSTRUMENTS.map(item=>Object.freeze({...item,gateContract:GATE_CONTRACTS[item.symbol]}));
 if(GATE_INSTRUMENTS.some(item=>!item.gateContract))throw new Error("V10 Gate contract mapping incomplete");
 function sendLogoSymbol(index=logoIndex){const item=sessionQueue[index];if(item&&logoFrame?.contentWindow)logoFrame.contentWindow.postMessage({type:"VEGAS_LOGO_SET_SYMBOL",symbol:item.symbol},location.origin);}
@@ -173,7 +173,7 @@ function requestTransition(patch){
  beginTransition(next);
 }
 function switchTimeframe(next){
- if(!["1H","2H","4H","8H","D"].includes(next))return;
+ if(!["15m","30m","1H","4H","8H"].includes(next))return;
  if(next===desiredTarget().timeframe)return;
  try{localStorage.setItem(STORAGE,next)}catch(_){}
  requestTransition({timeframe:next});
