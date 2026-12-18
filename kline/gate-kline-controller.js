@@ -13,6 +13,7 @@ function normalize(raw){
  return row;
 }
 function merge(...sets){const m=new Map();for(const rows of sets)for(const r of rows||[])if(r)m.set(r.t,r);return [...m.values()].sort((a,b)=>a.t-b.t);}
+function aligned(rows,tf){const step=TF[tf],offset=28800;return rows.filter(r=>Math.floor((r.t+offset)/step)*step-offset!==r.t).length;}
 function gaps(rows,tf){const out=[],step=TF[tf];for(let i=1;i<rows.length;i++){const n=Math.round((rows[i].t-rows[i-1].t)/step)-1;if(n>0)out.push({from:rows[i-1].t+step,to:rows[i].t-step,count:n});}return out;}
 function closed(rows,tf,now){return rows.filter(r=>r.t+TF[tf]<=now);}
 function emaData(rows,tf,now){const done=closed(rows,tf,now),calc=calculateVegasEma(done),idx=new Map(done.map((r,i)=>[r.t,i])),out={};for(const d of EMA_DEFS){const vals=new Array(rows.length).fill(null),src=calc.get(d.period);let last=null;for(let i=0;i<rows.length;i++){const j=idx.get(rows[i].t);if(j!==undefined){const x=src?.[j];last=Number.isFinite(x)&&x>0?x:null;vals[i]=last;}else vals[i]=last;}out[String(d.period)]=vals;}return {closed:done,values:out,signature:emaSourceSignature(done),timestamps:rows.map(r=>r.t)};}
@@ -43,11 +44,11 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
    if(!rows.length||!meta?.historyBoundaryReached){from=start;to=latest;}
    else if(rows.length&&!force){const missing=gaps(rows,tf);if(missing.length){from=Math.max(rows[0].t,missing[0].from-TF[tf]);to=Math.min(latest,missing.at(-1).to+TF[tf]);}else from=Math.max(rows[0].t,rows.at(-1).t-TF[tf]*2);}
    if(from<=to){const fresh=await fetchHistory(item.contract,tf,from,to,async batch=>{await write(key,batch);if(current.contract===item.contract&&current.timeframe===tf){activeRows=merge(activeRows,batch);render(activeRows,tf);}});rows=merge(rows,fresh);}
-   const miss=gaps(rows,tf),last=closed(rows,tf,now).at(-1)?.t??0,ok=rows.length>0&&miss.length===0&&last===latest;
+   const miss=gaps(rows,tf),misaligned=aligned(rows,tf),last=closed(rows,tf,now).at(-1)?.t??0,ok=rows.length>0&&miss.length===0&&misaligned===0&&last===latest;
    const historyBoundaryReached=rows.length>0&&rows[0].t<=start+TF[tf];
-   await putMeta({key,updatedAt:Date.now(),earliest:rows[0]?.t??null,latest:rows.at(-1)?.t??null,latestExpected:latest,gapCount:miss.reduce((n,g)=>n+g.count,0),verified:ok,historyBoundaryReached,emaVersion:EMA_VERSION});
-   if(current.contract===item.contract&&current.timeframe===tf){activeRows=rows;render(rows,tf);emit(ok?"integrity-ok":"integrity-pending",{symbol:item.symbol,timeframe:tf,gaps:miss,latest,lastExpected:latest});}
-   if(!ok)emit("repair-incomplete",{contract:item.contract,timeframe:tf,gaps:miss,latest,lastExpected:latest});
+   await putMeta({key,updatedAt:Date.now(),earliest:rows[0]?.t??null,latest:rows.at(-1)?.t??null,latestExpected:latest,gapCount:miss.reduce((n,g)=>n+g.count,0),misaligned,verified:ok,historyBoundaryReached,emaVersion:EMA_VERSION});
+   if(current.contract===item.contract&&current.timeframe===tf){activeRows=rows;render(rows,tf);emit(ok?"integrity-ok":"integrity-pending",{symbol:item.symbol,timeframe:tf,gaps:miss,misaligned,latest,lastExpected:latest});}
+   if(!ok)emit("repair-incomplete",{contract:item.contract,timeframe:tf,gaps:miss,misaligned,latest,lastExpected:latest});
    return ok;
   })().catch(e=>{diag.failures++;emit("repair-failed",{contract:item.contract,timeframe:tf,error:String(e)});throw e;}).finally(()=>repairing.delete(key));
   repairing.set(key,job);return job;
