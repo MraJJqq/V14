@@ -473,7 +473,7 @@ test("lease renewal failure aborts the current scan and automatically reacquires
   if(url.searchParams.has("from"))return Promise.resolve(response([]));
   const now=Date.now(),currentHour=Math.floor(now/3600000)*hour;
   if(interval==="1h")return Promise.resolve(response(Array.from({length:12},(_,i)=>candle(currentHour-(11-i)*hour))));
-  const tf=interval==="4h"?"4H":interval==="8h"?"8H":"D",step=tf==="4H"?4*hour:tf==="8H"?8*hour:24*hour,expected=expectedLatestCandleTimestamp(tf,now);
+  const tf=interval==="15m"?"15m":interval==="30m"?"30m":interval==="4h"?"4H":"8H",step=tf==="15m"?900:tf==="30m"?1800:tf==="4H"?4*hour:8*hour,expected=expectedLatestCandleTimestamp(tf,now);
   return Promise.resolve(response([candle(expected-2*step),candle(expected-step),candle(expected)]));
  };
  try{
