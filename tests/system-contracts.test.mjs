@@ -50,12 +50,12 @@ test("timeframe switch preserves a historical time anchor instead of jumping to 
   assert.equal(resolveViewportRight(candles, state, 900), 2.25);
 });
 
-test("catalog contains 15 unique instruments", () => {
-  assert.equal(INSTRUMENTS.length, 15);
-  assert.equal(new Set(INSTRUMENTS.map(item => item.symbol)).size, 15);
+test("catalog contains the 11 V13 instruments in the preserved order", () => {
+  assert.deepEqual(INSTRUMENTS.map(item => item.symbol), ["BTC","HYPE","XAU","CL","SKHYNIX","MU","OPENAI","MSFT","GOOGL","SPCX","NVDA"]);
+  assert.equal(new Set(INSTRUMENTS.map(item => item.symbol)).size, 11);
 });
-test("instrument categories are explicit and preserve the remaining 12/4 grouping", () => {
-  assert.equal(INSTRUMENTS.filter(item => item.category === "美股巨头").length, 11);
+test("instrument categories are explicit and preserve the 7/4 grouping", () => {
+  assert.equal(INSTRUMENTS.filter(item => item.category === "美股巨头").length, 7);
   assert.equal(INSTRUMENTS.filter(item => item.category === "核心能源").length, 4);
   assert.ok(INSTRUMENTS.every(item => item.category === "美股巨头" || item.category === "核心能源"));
   for (const item of INSTRUMENTS) {
@@ -252,11 +252,9 @@ test("host, cards, timeframe and Logo retain their message integration contracts
   const timeframe = await source("modules/timeframe-switch/index.html");
   const logo = await source("modules/logo/logo.js");
   assert.match(runtime, /event\.origin!==location\.origin/);
-  assert.match(runtime, /vegas-v9-selected-timeframe/);
-  assert.match(runtime, /vegas-v9-last-random-start/);
-  assert.match(runtime, /vegas-v6-selected-timeframe/);
-  assert.match(runtime, /localStorage\.setItem\(STORAGE,saved\)/);
-  assert.match(runtime, /vegas-v6-last-random-start/);
+  assert.match(runtime, /vegas-v14-selected-timeframe/);
+  assert.match(runtime, /vegas-v14-last-random-start/);
+  assert.doesNotMatch(runtime, /vegas-v6-selected-timeframe|vegas-v6-last-random-start/);
   assert.match(runtime, /event\.source===timeframeFrame\?\.contentWindow/);
   assert.match(runtime, /localStorage\.setItem\(STORAGE,next\)/);
   assert.match(runtime, /if\(symbolChanged\)sendLogoSymbol\(next\.symbolIndex\)/);
@@ -426,7 +424,7 @@ test("V10 startup starts subscriptions and backfill without an all-series latest
   assert.match(resume, /maintenance\.resume\(\)/);
   assert.match(runtime, /maintenance\.suspend\(\)/);
   assert.match(runtime, /maintenance\.destroy\(\)/);
-  assert.match(backfill, /const MARKET_DB="vegas-v9-market-cache".*BACKFILL_DB="vegas-v9-backfill"/);
+  assert.match(backfill, /const MARKET_DB="vegas-v14-market-cache".*BACKFILL_DB="vegas-v14-backfill"/);
   assert.match(backfill, /if\(!canSchedule\(\)\|\|running\)return runPromise/);
   assert.doesNotMatch(backfill, /latestSweepAbort|reconcileLatest|latest-open-sweep/);
   assert.match(backfill, /fetchRows\(contract,tf,abort\.signal,undefined,undefined,rows\.length\?3:PAGE,"latest"\)/);
@@ -565,7 +563,7 @@ test("all-series realtime subscriptions and historical backfill are the only K-l
   assert.match(runtime,/maintenance\.run\("open"\)/);
   assert.match(runtime,/void selectSymbol\(sessionQueue\[logoIndex\]\.symbol\);runKlineMaintenance\(\)/);
   assert.match(controller,/const TIMEFRAMES=Object\.freeze\(\["1H","2H","4H","8H","D"\]\)/);
-  assert.match(runtime,/if\(INSTRUMENTS\.length!==15/);
+  assert.match(runtime,/if\(INSTRUMENTS.length!==11/);
 });
 
 test("cross-tab Gate deduplication shares only active requests and never completed responses", async () => {
@@ -586,7 +584,7 @@ test("both K-line engines share one prioritized Gate request scheduler", async (
   assert.match(backfill, /requestGateJSON\(url/);
   assert.match(scheduler, /activeHistory < concurrency - 1/);
   assert.match(scheduler, /inFlightRequests/);
-  assert.match(scheduler, /vegas-v9-gate-rest-slot-/);
+  assert.match(scheduler, /vegas-v14-gate-rest-slot-/);
   assert.match(scheduler, /withKlineNamedLock/);
   assert.match(scheduler, /return subscribe\(existing, signal\)/);
   assert.match(controller, /keyOf\(c,"1H"\)/);
