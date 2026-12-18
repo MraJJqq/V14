@@ -71,13 +71,13 @@ async function refreshAllCardQuotes(){
   if(!response.ok)throw new Error("Gate tickers HTTP "+response.status);
   const json=await response.json();if(!Array.isArray(json))throw new Error("Gate tickers response invalid");
   const rows=new Map(json.map(row=>[row.contract,row]));
-  for(const item of INSTRUMENTS){const row=rows.get(item.contract);if(row)publishCardQuote(item.contract,row,"rest")}
+  for(const item of activeUniverse){const row=rows.get(item.contract);if(row)publishCardQuote(item.contract,row,"rest")}
  }catch(error){console.warn("[V14 card initial REST]",String(error))}
 }
 function startMarketSubscriptions(){
  if(subscriptionManager)return;
  subscriptionManager=createGateWebSocketSubscriptions({
-  instruments:INSTRUMENTS,
+  instruments:activeUniverse,
   onCandle:(contract,tf,rows,meta)=>{
    if(!controllerReady){if(pendingRealtime.length>=500)pendingRealtime.shift();pendingRealtime.push([contract,tf,rows,meta]);return}
    void controller.ingestRealtime(contract,tf,rows,meta).catch(error=>console.warn("[V14 Gate realtime write]",error));
@@ -190,7 +190,6 @@ lifecycle.listen(window,"message",event=>{
  if(event.data?.type==="VEGAS_CARD_SELECT"&&typeof event.data.symbol==="string"){const index=sessionQueue.findIndex(item=>item.symbol===event.data.symbol);if(index>=0)transitionToIndex(index);}
 });
 async function boot(){
- startMarketSubscriptions();
  try{
   await controller.initialize();
   let supported=INSTRUMENTS;
@@ -207,7 +206,7 @@ async function boot(){
    console.warn("[V14] Contract-list validation unavailable; using configured universe",String(error));
    supported=INSTRUMENTS;
   }
-  activeUniverse=supported;universeReady=true;
+  activeUniverse=supported;universeReady=true;startMarketSubscriptions();
   if(!hidden())await selectSymbol(sessionQueue[logoIndex].symbol);
   controllerReady=true;
   for(const [contract,tf,rows,meta] of pendingRealtime.splice(0))void controller.ingestRealtime(contract,tf,rows,meta).catch(error=>console.warn("[V14 Gate queued realtime write]",error));
