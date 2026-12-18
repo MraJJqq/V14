@@ -10,7 +10,7 @@ import { createGateWebSocketSubscriptions } from "../kline/gate-websocket-subscr
 import { createKlineRotationPause } from "./kline-rotation-pause.js?v=v10-local-kline-20261207-01";
 
 const lifecycle=createLifecycleScope();
-try{localStorage.removeItem("vegas-v9-signal-lifecycle-v1")}catch(_){}
+try{localStorage.removeItem("vegas-v14-signal-lifecycle-v1")}catch(_){}
 let pageLifecycle=null;
 const isRuntimeHidden=()=>pageLifecycle?pageLifecycle.isSuspended():document.hidden;
 const app=document.getElementById("app"),rollingFrame=document.getElementById("rolling-cards-frame");
@@ -20,9 +20,9 @@ let timeframe="4H",destroyed=false,logoIndex=0,rotationTimer=null,transitionTime
 let transitionActive=false,activeTarget=null,queuedTarget=null,transitionRun=0;
 let quoteBusy=false,foregroundInterval=null,quoteAbort=null;
 const interactionLocks=new Set();
-try{let saved=localStorage.getItem(STORAGE);if(!["15m","30m","1H","4H","8H"].includes(saved)){const legacy=localStorage.getItem("vegas-v6-selected-timeframe");if(["15m","30m","1H","4H","8H"].includes(legacy)){saved=legacy;localStorage.setItem(STORAGE,saved)}}if(["15m","30m","1H","4H","8H"].includes(saved))timeframe=saved}catch(_){}
+try{const saved=localStorage.getItem(STORAGE);if(["15m","30m","1H","4H","8H"].includes(saved))timeframe=saved}catch(_){}
 let sessionQueue=[...createSessionQueue()],previous="";
-try{previous=localStorage.getItem(RANDOM_START)||"";if(!previous){const legacy=localStorage.getItem("vegas-v6-last-random-start")||"";if(INSTRUMENTS.some(item=>item.symbol===legacy)){previous=legacy;localStorage.setItem(RANDOM_START,legacy)}}}catch(_){}
+try{previous=localStorage.getItem(RANDOM_START)||""}catch(_){}
 const firstIndex=sessionQueue.findIndex(item=>item.symbol!==previous);
 if(firstIndex>0)sessionQueue=[...sessionQueue.slice(firstIndex),...sessionQueue.slice(0,firstIndex)];
 else if(firstIndex<0&&sessionQueue.length>1)sessionQueue.push(sessionQueue.shift());
