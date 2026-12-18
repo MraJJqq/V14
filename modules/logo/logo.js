@@ -1,29 +1,43 @@
 import { createLifecycleScope } from "../shared/lifecycle.js?v=v10-local-kline-20261207-01";
 const lifecycle=createLifecycleScope();
 const CATALOG=globalThis.V10_INSTRUMENT_CATALOG;
-if(!Array.isArray(CATALOG)||CATALOG.length!==11)throw new Error("V10 instrument catalog unavailable");
+if(!Array.isArray(CATALOG)||CATALOG.length!==11)throw new Error("V14 instrument catalog unavailable");
 const LOGOS=Object.freeze(Object.fromEntries(CATALOG.map(item=>[item.symbol,[item.logo,item.logoGroup]])));
 const ROOT="../../assets/logos/";
 const TIMEFRAME_MS=Object.freeze({"15m":900000,"30m":1800000,"1H":3600000,"4H":14400000,"8H":28800000});
 let intervalMs=TIMEFRAME_MS["4H"];
 const brand=document.getElementById("logo-brand"),image=document.getElementById("logo-image"),label=document.getElementById("logo-symbol"),countdown=document.getElementById("logo-countdown");
-let current="",pending=null,transitioning=false,clockTimer=null;
+let current="",pending=null,transitioning=false,clockTimer=null,logoRequest=0;
 function apply(symbol){
  const entry=LOGOS[symbol];
  if(!entry){image.hidden=true;image.removeAttribute("src");label.textContent="";current=symbol||"";return;}
- image.src=ROOT+entry[1]+"/"+entry[0]+".svg";
- image.alt=symbol;image.hidden=false;label.textContent=symbol;current=symbol;renderCountdown();
+ const request=++logoRequest;
+ const src=ROOT+entry[1]+"/"+entry[0]+".svg";
+ image.hidden=true;
+ const preload=new Image();
+ preload.onload=()=>{
+  if(request!==logoRequest)return;
+  image.src=src;image.alt=symbol;image.hidden=false;
+  label.textContent=symbol;current=symbol;renderCountdown();
+  brand.style.opacity="1";
+ };
+ preload.onerror=()=>{
+  if(request!==logoRequest)return;
+  image.hidden=true;label.textContent="";current=symbol;
+  renderCountdown();
+ };
+ preload.src=src;
 }
 function setSymbol(symbol){
  if(typeof symbol!=="string"||!symbol)return;
- if(transitioning){pending=symbol===current?null:symbol;return;}
+ if(transitioning){pending=symbol;return;}
  if(symbol===current)return;
- if(!current){apply(symbol);brand.style.opacity="1";return;}
+ if(!current){apply(symbol);return;}
  pending=symbol;transitioning=true;brand.style.opacity="0";
  lifecycle.timeout(()=>{
   const next=pending;pending=null;
   if(next)apply(next);
-  brand.style.opacity="1";
+  else brand.style.opacity="1";
   lifecycle.timeout(()=>{
    transitioning=false;
    const queued=pending;pending=null;
