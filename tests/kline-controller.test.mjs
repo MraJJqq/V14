@@ -1211,7 +1211,7 @@ test("destroyed controller does not schedule cache retry timers", async () => {
 
 test("pending K-line writes are journaled and restored after controller restart", async () => {
   const source = await readFile(new URL("../kline/gate-kline-controller.js", import.meta.url), "utf8");
-  assert.match(source, /PENDING_WRITE_JOURNAL_KEY="vegas-v9-pending-kline-writes-v1"/);
+  assert.match(source, /PENDING_WRITE_JOURNAL_KEY="vegas-v14-pending-kline-writes-v1"/);
   assert.match(source, /localStorage\.setItem\(PENDING_WRITE_JOURNAL_KEY,JSON\.stringify\(\{version:1,savedAt:Date\.now\(\),entries\}\)\)/);
   assert.match(source, /function restorePendingWriteJournal\(\)/);
   assert.match(source, /durablePendingWrites\.set\(key,task\);pendingWrites\.set\(key,mergePendingWriteRows/);
