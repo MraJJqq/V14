@@ -36,8 +36,9 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
  async function repair(item,tf,force=false){
   const key=keyOf(item.contract,tf);if(repairing.has(key))return repairing.get(key);
   const job=(async()=>{diag.repairs++;const now=Math.floor((Date.now()+serverOffset)/1000),latest=align(now,tf)-TF[tf];let rows=await read(key),meta=await getMeta(key);
-   let from=rows.length?rows[0].t:latest-365*86400,to=latest;
-   if(rows.length&&!force){const missing=gaps(rows,tf);if(missing.length){from=Math.max(rows[0].t,missing[0].from-TF[tf]);to=Math.min(latest,missing.at(-1).to+TF[tf]);}else from=Math.max(rows[0].t,rows.at(-1).t-TF[tf]*2);}
+   const start=historyStarts.get(item.contract)??(rows[0]?.t??latest-365*86400);let from=rows.length?rows[0].t:start,to=latest;
+   if(!rows.length||!meta?.historyBoundaryReached){from=start;to=latest;}
+   else if(rows.length&&!force){const missing=gaps(rows,tf);if(missing.length){from=Math.max(rows[0].t,missing[0].from-TF[tf]);to=Math.min(latest,missing.at(-1).to+TF[tf]);}else from=Math.max(rows[0].t,rows.at(-1).t-TF[tf]*2);}
    if(from<=to){const fresh=await fetchHistory(item.contract,tf,from,to);await write(key,fresh);rows=merge(rows,fresh);}
    const miss=gaps(rows,tf),last=closed(rows,tf,now).at(-1)?.t??0,ok=rows.length>0&&miss.length===0&&last===latest;
    const historyBoundaryReached=rows.length>0&&rows[0].t<=start+TF[tf];
