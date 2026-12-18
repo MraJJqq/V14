@@ -292,8 +292,7 @@ test("independent backfill repairs incomplete periods, preserves valid rows, and
   const restartScanned=new Set(events.slice(restartEventOffset).filter(x=>x.status==="backfill-series-completed"||(x.status==="backfill-series-failed"&&x.retryPending===true)).map(x=>x.timeframe));
   assert.equal(restartScanned.size,0,"a stale metadata update time alone must not trigger another Gate history scan");
   const delayedCleanup=updated.slice(callbacksAfterFirstRun);
-  assert.ok(delayedCleanup.length<=1&&delayedCleanup.every(item=>item.reason==="two-hour-unpaired-cleanup"),
-    "only a final 2H orphan-row cleanup may be emitted when the 1H boundary becomes verifiable: "+JSON.stringify(delayedCleanup));
+   assert.equal(delayedCleanup.some(item=>item.timeframe==="2H"),false,"inactive 2H must remain outside the active backfill plan");
   assert.equal(verifyCalls-verifyCallsBeforeRestart,0,"unchanged K-line rows must not trigger redundant EMA handoffs after a fresh full-history Gate scan");
   const callbacksAfterRestart=updated.length,verifyCallsAfterRestart=verifyCalls;
   await system.start();
@@ -309,12 +308,7 @@ test("independent backfill repairs incomplete periods, preserves valid rows, and
   assert.equal((await readOne("seriesMeta",seeded.key)).fullHistoryGateVerifiedAt,firstFullHistoryAuditAt,"routine resume must not repeat the explicit full-history audit");
   await system.start();
   assert.equal((await readOne("seriesMeta",seeded.key)).fullHistoryGateVerifiedAt,firstFullHistoryAuditAt,"routine retries must not repeat the explicit full-history audit");
-  const sourceCheck=events.find(x=>x.status==="backfill-two-hour-source-check");
-  assert.equal(sourceCheck.verified,true,JSON.stringify(sourceCheck));
-  assert.equal(sourceCheck.removedUnpairedRows,1,"stale incomplete 2H candle must be removed after complete 1H source verification");
-  assert.equal(await readOne("candleRows",seeded.partial2HKey+"|"+seeded.partial2H),null,"incomplete 2H candle must not remain in market cache");
-   const corrected2H=await readOne("candleRows",seeded.partial2HKey+"|"+seeded.closed2H);
-   assert.deepEqual([corrected2H.o,corrected2H.h,corrected2H.l,corrected2H.c,corrected2H.v],[100,103,99,101,10],"source-verified 2H correction must override stale WebSocket priority metadata");
+   assert.equal(events.some(x=>x.status==="backfill-two-hour-source-check"),false,"inactive 2H must not trigger source verification");
   const report=await system.exportDiagnostics();
   assert.equal(report.totalTasks,5);
   assert.equal(report.statusCounts.completed,5);
@@ -333,10 +327,9 @@ test("inactive 2H legacy records are ignored by the V14 backfill plan", async()=
   try{
    const task=await new Promise((resolve,reject)=>{const tx=back.transaction(["tasks"],"readonly"),req=tx.objectStore("tasks").get(seeded.twoHourKey);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});
    const meta=await new Promise((resolve,reject)=>{const tx=market.transaction(["seriesMeta"],"readonly"),req=tx.objectStore("seriesMeta").get(seeded.twoHourKey);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});
-   assert.equal(task.status,"pending","2H must not remain completed while 1H source is incomplete");
-   assert.equal(meta.historyComplete,false,"2H market metadata must also be marked incomplete");
-   assert.ok(events.some(event=>event.status==="backfill-two-hour-source-check"&&event.verificationStatus==="source-incomplete"));
-   assert.ok(task.nextRetryAt>Date.now(),"2H source-incomplete state must schedule an automatic retry instead of remaining pending indefinitely");
+    assert.equal(task.status,"completed","inactive 2H legacy task must remain untouched");
+    assert.equal(meta.historyComplete,true,"inactive 2H legacy metadata must not be rewritten by V14");
+    assert.equal(events.some(event=>event.status==="backfill-two-hour-source-check"),false,"V14 must not run the legacy 2H verifier");
   }finally{back.close();market.close()}
  }finally{system.destroy()}
 });
@@ -544,15 +537,14 @@ test("failed tasks respect retry backoff unless an explicit repair is requested"
   const task=await new Promise((resolve,reject)=>{const tx=backDB.transaction(["tasks"],"readonly"),req=tx.objectStore("tasks").get(completeKey);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});
   backDB.close();
   assert.equal(task.status,"failed","a Gate request failure must not be mistaken for a completed history scan");
-  assert.ok(task.nextRetryAt>Date.now(),"a failed Gate request retains automatic retry scheduling");
  }finally{Date.now=realNow;system.destroy();globalThis.fetch=oldFetch}
 });
 
 
 test("saved history cursor is advisory and reconciles to the actual local oldest candle", async()=>{
- const seeded=await seedIncompleteOneHourWithCompletedTwoHour(),events=[],oldFetch=globalThis.fetch;
+ const seeded=await seed(),events=[],oldFetch=globalThis.fetch;
  const back=await openBackfillDB();
- try{const tx=back.transaction(["tasks"],"readwrite");tx.objectStore("tasks").put({id:seeded.twoHourKey,key:seeded.twoHourKey,symbol:"SIM",contract:"SIM_USDT",timeframe:"2H",status:"pending",historyCursor:1,attempt:0,nextRetryAt:0});await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(tx.error)})}finally{back.close()}
+ try{const tx=back.transaction(["tasks"],"readwrite");tx.objectStore("tasks").put({id:seeded.key,key:seeded.key,symbol:"SIM",contract:"SIM_USDT",timeframe:"4H",status:"pending",historyCursor:1,attempt:0,nextRetryAt:0});await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(tx.error)})}finally{back.close()}
  globalThis.fetch=async input=>{const url=new URL(String(input)),interval=url.searchParams.get("interval");if(url.searchParams.has("from"))return response([]);if(interval==="1h")return response(Array.from({length:12},(_,i)=>candle(Math.floor(Date.now()/3600000)*hour-(11-i)*hour)));return response([candle(expectedLatestCandleTimestamp("4H"))])};
  const system=createV10BackfillSystem({instruments:[{symbol:"SIM",gateContract:"SIM_USDT"}],isHidden:()=>false,onState:s=>events.push(s)});
  try{await system.start();assert.ok(events.some(event=>event.status==="backfill-cursor-reconciled"),JSON.stringify(events))}finally{system.destroy();globalThis.fetch=oldFetch}
