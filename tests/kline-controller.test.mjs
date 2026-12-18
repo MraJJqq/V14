@@ -56,7 +56,7 @@ function waitForStore(storeName,key,predicate,timeoutMs=7000){
 
 async function openTestDB() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open("vegas-v9-market-cache", 3);
+    const request = indexedDB.open("vegas-v14-market-cache", 3);
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains("candles")) db.createObjectStore("candles", { keyPath: "id" });
@@ -98,7 +98,7 @@ async function seedSeries(key,tf,rows,metaPatch={}){
 
 function readStore(storeName, key) {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open("vegas-v9-market-cache", 3);
+    const request = indexedDB.open("vegas-v14-market-cache", 3);
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
       const db = request.result, tx = db.transaction([storeName], "readonly");
@@ -584,7 +584,7 @@ test("keeps K-line updates available when IndexedDB read/write transactions fail
   const prototype = Object.getPrototypeOf(db);
   const originalTransaction = prototype.transaction;
   prototype.transaction = function(storeNames, mode, ...options) {
-    if (this.name === "vegas-v9-market-cache" && (mode === "readonly" || mode === "readwrite")) throw new Error("simulated IndexedDB market-cache transaction failure");
+    if (this.name === "vegas-v14-market-cache" && (mode === "readonly" || mode === "readwrite")) throw new Error("simulated IndexedDB market-cache transaction failure");
     return originalTransaction.call(this, storeNames, mode, ...options);
   };
   db.close();
