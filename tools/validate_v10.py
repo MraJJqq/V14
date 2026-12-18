@@ -222,12 +222,12 @@ if "discardedLegacyArray" not in controller:
 
 
 # Static CSS/JS entry resources use explicit per-system cache tokens.
-STATIC_ASSET_VERSION = "v10-static-20261210-01"
+STATIC_ASSET_VERSION = "v14-20261219-01"
 KLINE_SYNC_VERSION = "v10-local-kline-20261207-01"
 VIEW_SYNC_VERSION = "v10-ema-stale-while-revalidate-20261210-1"
 CONTROLLER_SYNC_VERSION = "v10-ema-synchronized-render-20261210-1"
 APP_UPDATE_VERSION = "v14-20261219-01"
-CARDS_PAUSED_VERSION = "v10-cards-paused-20261209-01"
+CARDS_PAUSED_VERSION = "v14-20261219-01"
 static_versions = set()
 static_version_sources = {}
 for page in html_files:
@@ -235,7 +235,7 @@ for page in html_files:
     for match in re.finditer(r"""(?:href|src)=["']([^"']+\.(?:css|js))\?v=([^"']+)["']""", source):
         static_versions.add(match.group(2))
         static_version_sources.setdefault(match.group(2), []).append(str(page.relative_to(ROOT)))
-if static_versions != {STATIC_ASSET_VERSION, KLINE_SYNC_VERSION, APP_UPDATE_VERSION, CARDS_PAUSED_VERSION}:
+if static_versions != {STATIC_ASSET_VERSION, APP_UPDATE_VERSION, CARDS_PAUSED_VERSION}:
     fail(f"static CSS/JS cache versions are not unified: { {version: sorted(paths) for version, paths in static_version_sources.items()} }")
 if f'app-update.js?v={APP_UPDATE_VERSION}' not in (ROOT / "index.html").read_text(encoding="utf-8"):
     fail("home-screen update coordinator entry version is missing")
