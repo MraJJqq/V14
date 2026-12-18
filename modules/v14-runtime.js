@@ -61,7 +61,7 @@ async function refreshCardQuote(item){
   const json=await response.json();if(!Array.isArray(json))throw new Error("Bitget ticker response "+json.code);
   const row=Array.isArray(json)?json[0]:null;
   if(!publishCardQuote(item.contract,row,"rest"))throw new Error("Bitget ticker payload invalid");
- }catch(error){console.warn("[V13 card REST fallback]",item.contract,String(error))}
+ }catch(error){console.warn("[V14 card REST fallback]",item.contract,String(error))}
  finally{cardQuoteRequests.delete(item.contract)}
 }
 async function refreshAllCardQuotes(){
@@ -72,7 +72,7 @@ async function refreshAllCardQuotes(){
   const json=await response.json();if(json.code!=="00000"||!Array.isArray(json.data))throw new Error("Bitget tickers response invalid");
   const rows=new Map(json.map(row=>[row.contract,row]));
   for(const item of INSTRUMENTS){const row=rows.get(item.contract);if(row)publishCardQuote(item.contract,row,"rest")}
- }catch(error){console.warn("[V13 card initial REST]",String(error))}
+ }catch(error){console.warn("[V14 card initial REST]",String(error))}
 }
 function startMarketSubscriptions(){
  if(subscriptionManager)return;
@@ -88,7 +88,7 @@ function startMarketSubscriptions(){
   onState:state=>{
    if(["subscribing","subscription-acknowledged","subscription-error","subscription-ack-timeout","socket-error","socket-closed","reconnect-scheduled","ticker-stale","ticker-recovered","ticker-resubscribe"].includes(state.status)){
     const log=["subscription-error","subscription-ack-timeout","socket-error","socket-closed","ticker-stale"].includes(state.status)?"warn":"info";
-    console[log]("[V13 Bitget WS]",state);
+    console[log]("[V14 Gate WS]",state);
    }
    if(state.status==="ticker-stale"){const item=INSTRUMENTS.find(value=>value.contract===state.contract);if(item)void refreshCardQuote(item)}
   }
@@ -111,12 +111,12 @@ function beginTransition(target){
   void (async()=>{
    let applied=false;
    try{applied=await controller.select(item.symbol,item.contract,timeframe);}
-   catch(error){console.warn("[V13] timeframe selection failed",error);}
+   catch(error){console.warn("[V14] timeframe selection failed",error);}
    if(destroyed||hidden()||run!==transitionRun)return;
    const selected=controllerState();
    const committed=applied===true&&selected.symbol===item.symbol&&selected.contract===item.contract&&selected.timeframe===timeframe;
    if(!committed){
-    console.warn("[V13] timeframe selection not committed; restoring previous timeframe",{
+    console.warn("[V14] timeframe selection not committed; restoring previous timeframe",{
      expected:{symbol:item.symbol,contract:item.contract,timeframe},
      actual:{symbol:selected.symbol,contract:selected.contract,timeframe:selected.timeframe},
      selectionApplied:applied
@@ -127,9 +127,9 @@ function beginTransition(target){
      try{
       const restored=await controller.select(previousItem.symbol,previousItem.contract,timeframe),state=controllerState();
       if(restored!==true||state.symbol!==previousItem.symbol||state.contract!==previousItem.contract||state.timeframe!==timeframe){
-       console.warn("[V13] previous timeframe restore not committed",{restored,actual:state});
+       console.warn("[V14] previous timeframe restore not committed",{restored,actual:state});
       }
-     }catch(error){console.warn("[V13] previous timeframe restore failed",error);}
+     }catch(error){console.warn("[V14] previous timeframe restore failed",error);}
     }
    }
    if(destroyed||hidden()||run!==transitionRun)return;
@@ -147,13 +147,13 @@ function beginTransition(target){
   if(timeframeChanged){timeframe=next.timeframe;try{localStorage.setItem(STORAGE,timeframe)}catch{}if(!queuedTarget||queuedTarget.timeframe===timeframe)sendTimeframeState(timeframe);sendLogoTimeframe(timeframe);}
   const item=sessionQueue[logoIndex];
   if(symbolChanged)drawingTools.setSymbol(item.symbol);
-  let selected=false;try{selected=await controller.select(item.symbol,item.contract,timeframe);}catch(error){console.warn("[V13] selection failed",error);}
+  let selected=false;try{selected=await controller.select(item.symbol,item.contract,timeframe);}catch(error){console.warn("[V14] selection failed",error);}
   if(destroyed||hidden()||run!==transitionRun)return;
   const state=controllerState(),selectionCommitted=state.symbol===item.symbol&&state.contract===item.contract&&state.timeframe===timeframe;
   if(!selectionCommitted){
    const prior=sessionQueue[previousState.symbolIndex];logoIndex=previousState.symbolIndex;timeframe=previousState.timeframe;try{localStorage.setItem(STORAGE,timeframe)}catch{}sendLogoState(logoIndex,timeframe);sendTimeframeState(timeframe);if(prior)drawingTools.setSymbol(prior.symbol);
    if(prior)await controller.select(prior.symbol,prior.contract,timeframe);
-  }else if(!selected)console.warn("[V13] selected cache displayed, integrity repair remains pending");
+  }else if(!selected)console.warn("[V14] selected cache displayed, integrity repair remains pending");
   if(destroyed||hidden()||run!==transitionRun)return;
   app.classList.remove("is-symbol-transitioning");
   transitionTimer=setTimeout(()=>{transitionTimer=null;if(run!==transitionRun)return;transitionActive=false;activeTarget=null;const queued=queuedTarget;queuedTarget=null;if(queued&&(queued.symbolIndex!==logoIndex||queued.timeframe!==timeframe))beginTransition(queued);else if(!interactionLocks.size&&!userRotationPaused)scheduleSymbolRotation();},1500);
@@ -193,34 +193,34 @@ async function boot(){
  startMarketSubscriptions();
  try{
   await controller.initialize();
-  if(!hidden())await selectSymbol(sessionQueue[logoIndex].symbol);
-  controllerReady=true;
-  for(const [contract,tf,rows,meta] of pendingRealtime.splice(0))void controller.ingestRealtime(contract,tf,rows,meta).catch(error=>console.warn("[V13 Bitget queued realtime write]",error));
   let supported=INSTRUMENTS;
   try{
    const response=await fetch(apiBase+"/futures/usdt/contracts",{cache:"no-store",headers:{Accept:"application/json"}});
-   if(!response.ok)throw new Error("Bitget contracts HTTP "+response.status);
-   const json=await response.json();if(json.code!=="00000"||!Array.isArray(json.data))throw new Error("Bitget contracts response invalid");
-   const available=new Set(json.data.map(item=>item.symbol));
+   if(!response.ok)throw new Error("Gate contracts HTTP "+response.status);
+   const rows=await response.json();if(!Array.isArray(rows))throw new Error("Gate contracts payload invalid");
+   const available=new Set(rows.map(row=>row.name));
    supported=INSTRUMENTS.filter(item=>available.has(item.contract));
    const unsupported=INSTRUMENTS.filter(item=>!available.has(item.contract));
-   if(unsupported.length)console.warn("[V13] Bitget unsupported contracts",unsupported.map(x=>x.contract));
-   if(!supported.length)throw new Error("Bitget returned no configured contracts");
+   if(unsupported.length)console.warn("[V14] Gate contracts unavailable",unsupported.map(x=>x.contract));
+   if(!supported.length)throw new Error("Gate returned no configured contracts");
   }catch(error){
-   console.warn("[V13] Contract-list validation unavailable; starting ticker subscriptions for configured contracts",String(error));
+   console.warn("[V14] Contract-list validation unavailable; using configured universe",String(error));
    supported=INSTRUMENTS;
   }
   activeUniverse=supported;universeReady=true;
+  if(!hidden())await selectSymbol(sessionQueue[logoIndex].symbol);
+  controllerReady=true;
+  for(const [contract,tf,rows,meta] of pendingRealtime.splice(0))void controller.ingestRealtime(contract,tf,rows,meta).catch(error=>console.warn("[V14 Gate queued realtime write]",error));
   const selectedIndex=sessionQueue.findIndex(item=>item.contract===controllerState().contract&&supported.some(x=>x.contract===item.contract));
   const initial=selectedIndex>=0?selectedIndex:sessionQueue.findIndex(item=>supported.some(x=>x.contract===item.contract));
   if(initial>=0){logoIndex=initial;const item=sessionQueue[initial];if(controllerState().contract!==item.contract){drawingTools.setSymbol(item.symbol);if(!hidden())await selectSymbol(item.symbol);}}
   if(!hidden())void controller.repairUniverse({skipActive:true,instruments:activeUniverse});
   startSymbolRotation();sendLogoState();sendTimeframeState();
  }catch(error){
-  universeReady=true;console.error("[V13 boot]",error);console.warn("V14 Gate contract validation or startup failed; cached K-lines remain available.");
-  if(!hidden()){startSymbolRotation();}
+  universeReady=true;console.error("[V14 boot]",error);console.warn("V14 Gate startup failed; cached K-lines remain available.");
+  if(!hidden())startSymbolRotation();
  }
 }
-window.V14Kline=Object.freeze({select:selectSymbol,setTimeframe:switchTimeframe,refresh:()=>controller.resyncLatest(),repairSeries:(symbol,tf)=>{const item=INSTRUMENTS.find(x=>x.symbol===symbol);if(!item||!TIMEFRAMES.includes(tf))return Promise.reject(new TypeError("Unsupported V13 repair target"));return controller.repairSeries(item,tf,{forceHistory:true});},exportDiagnostics:()=>controller.exportDiagnostics(),get state(){return controllerState();},get maintenanceState(){return controller?.maintenanceState||null;}});
+window.V14Kline=Object.freeze({select:selectSymbol,setTimeframe:switchTimeframe,refresh:()=>controller.resyncLatest(),repairSeries:(symbol,tf)=>{const item=INSTRUMENTS.find(x=>x.symbol===symbol);if(!item||!TIMEFRAMES.includes(tf))return Promise.reject(new TypeError("Unsupported V14 repair target"));return controller.repairSeries(item,tf,{forceHistory:true});},exportDiagnostics:()=>controller.exportDiagnostics(),get state(){return controllerState();},get maintenanceState(){return controller?.maintenanceState||null;}});
 void boot();
 console.info("[VEGAS V14] modular runtime mounted",INSTRUMENTS.length,"instruments",TIMEFRAMES);
