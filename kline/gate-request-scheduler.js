@@ -48,7 +48,7 @@ function retryDelay(error, attempt) {
 
 function withCrossTabSlot(work, seriesKey, signal) {
   const slot = slotCursor++ % concurrency;
-  return withKlineNamedLock("vegas-v9-gate-rest-slot-" + slot, work, { signal });
+  return withKlineNamedLock("vegas-v14-gate-rest-slot-" + slot, work, { signal });
 }
 
 function pump() {
