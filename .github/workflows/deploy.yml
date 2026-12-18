@@ -1,44 +1,19 @@
-name: Deploy V13 to GitHub Pages
+name: V14 deployment disabled until explicit approval
 
 on:
   push:
     branches: [main]
-  workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: v13-pages
+  group: v14-deployment-guard
   cancel-in-progress: true
 
 jobs:
-  validate:
+  deployment-disabled:
+    if: false
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm test
-
-  deploy:
-    needs: validate
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
-      - name: Upload V13 static site
-        uses: actions/upload-pages-artifact@v4
-        with:
-          path: .
-      - name: Deploy V13
-        id: deployment
-        uses: actions/deploy-pages@v4
+      - run: echo "Deployment is intentionally disabled pending explicit approval."
