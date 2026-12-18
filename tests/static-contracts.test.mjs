@@ -17,6 +17,14 @@ test("five native Gate periods are configured consistently",async()=>{
  assert.ok(ws.includes('"15m":"15m","30m":"30m","1H":"1h","4H":"4h","8H":"8h"'));
  assert.ok(runtime.includes('TIMEFRAMES=["15m","30m","1H","4H","8H"]'));
 });
+test("V14 logo countdown supports exactly the five runtime periods",async()=>{
+ const logo=await read("modules/logo/logo.js"),runtime=await read("modules/v14-runtime.js");
+ const expected='{"15m":900000,"30m":1800000,"1H":3600000,"4H":14400000,"8H":28800000}';
+ assert.ok(logo.includes('TIMEFRAME_MS=Object.freeze('+expected+')'));
+ for(const tf of ['"15m"','"30m"','"1H"','"4H"','"8H"'])assert.ok(runtime.includes(tf)&&logo.includes(tf));
+ assert.ok(!logo.includes('"6H"')&&!logo.includes('"D"'));
+ assert.ok(logo.includes('const nextClose=(Math.floor(now/intervalMs)+1)*intervalMs'));
+});
 test("V14 market engine is Gate-only and uses isolated storage",async()=>{
  const c=await read("kline/gate-kline-controller.js"),w=await read("kline/gate-websocket-subscriptions.js"),r=await read("modules/v14-runtime.js"),u=await read("modules/shared/universe-v14.js");
  assert.ok(c.includes("https://api.gateio.ws/api/v4"));
