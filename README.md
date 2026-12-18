@@ -1,6 +1,6 @@
-# VEGAS V10
+# VEGAS V14
 
-独立重建的Vegas行情网页。源码与素材基线来自 [MraJJqq/Media](https://github.com/MraJJqq/Media)。
+独立重建的Vegas V14 Gate行情网页。源码与素材基线来自 [MraJJqq/Media](https://github.com/MraJJqq/Media)。
 
 ## 五层最终架构
 
@@ -12,7 +12,7 @@
 
 ## 保留的界面系统
 
-- Logo、背景、15 张行情卡片。
+- Logo、背景、11 张行情卡片。
 - K 线与 EMA 独立绘制层。
 - 周期选择与视窗拖动、缩放、最新端定位和状态恢复。
 - 全屏动态适配、PWA 和 Service Worker。
@@ -21,10 +21,10 @@
 
 ## 数据约束
 
-- Gate USDT永续，15个品种，五个周期：1H、2H、4H、8H、D。
-- 1H、4H、8H使用Gate原生WebSocket实时订阅。
-- D由WebSocket消息触发Gate原生UTC+8日线REST读取。
-- 2H由完整对齐的1H真实K线聚合。
+- Gate USDT永续，11个品种，五个周期：15m、30m、1H、4H、8H。
+- 15m、30m、1H、4H、8H全部使用Gate原生WebSocket实时订阅。
+- 
+- 
 - 历史分页获取交易所实际可提供的全部历史；单次REST请求最多2,000根，不设置总根数或年限上限。
 - EMA参数：12、36、43、144、169、576、676。
 - K线和EMA独立读取、独立绘制，共享时间索引与视窗坐标。
