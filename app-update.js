@@ -1,9 +1,9 @@
 /*
- * VEGAS V10 update coordinator for Safari and iOS Home Screen web apps.
+ * VEGAS V14 update coordinator for Safari and iOS Home Screen web apps.
  * Release metadata is always fetched from the network. App data and UI state
  * are not touched by this updater.
  */
-const BUILD_RELEASE = "v10-20261213-01";
+const BUILD_RELEASE = "v14-20261219-01";
 const BASE_URL = new URL("./", import.meta.url);
 const RELOAD_KEY = "vegas-v14-update-reload:";
 let checking = false;
@@ -56,7 +56,7 @@ async function checkRelease() {
     if (alreadyReloaded) return;
     deferReloadUntilIdle(latest);
   } catch (error) {
-    console.warn("[VEGAS V10 update] release check deferred", error);
+    console.warn("[VEGAS V14 update] release check deferred", error);
   }
 }
 
@@ -70,7 +70,7 @@ async function registerWorker() {
     });
     await registration.update();
   } catch (error) {
-    console.warn("[VEGAS V10 update] service worker unavailable", error);
+    console.warn("[VEGAS V14 update] service worker unavailable", error);
   }
 }
 
