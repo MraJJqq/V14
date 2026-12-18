@@ -652,7 +652,7 @@ export function createV10BackfillSystem({instruments=[],onState=()=>{},onSeriesU
      emit({status:"backfill-worker-failed",error:String(result.reason?.message||result.reason)});
     }
     const sourcePlan=selectedPlan.filter(task=>task.timeframe==="1H"||task.timeframe==="2H");
-    if(canWork()&&sourcePlan.length)await verifyTwoHourSources(sourcePlan,backDB,marketDB,emit,failed,onSeriesUpdated,reason==="integrity-mismatch",canWork);
+    if(TF.includes("2H")&&canWork()&&sourcePlan.length)await verifyTwoHourSources(sourcePlan,backDB,marketDB,emit,failed,onSeriesUpdated,reason==="integrity-mismatch",canWork);
     const summary={total:selectedPlan.length,failed:failed.length,failedKeys:[...failed],interrupted:!canWork()};
     emit({status:"backfill-finished",...summary});
     if(reason==="resume"&&resumeWindow&&!summary.failed&&!summary.interrupted){
@@ -665,7 +665,7 @@ export function createV10BackfillSystem({instruments=[],onState=()=>{},onSeriesU
     if(canWork())engineAttempt=0;
     if(canWork()){
       const currentTasks=await readAll(backDB,TASKS,null);
-      const retryTimes=currentTasks.filter(task=>Number.isFinite(task.nextRetryAt)&&task.nextRetryAt>0&&(task.status==="failed"||(task.status==="pending"&&task.timeframe==="2H"&&String(task.lastError||"").startsWith("2H verification deferred:")))).map(task=>task.nextRetryAt);
+      const retryTimes=currentTasks.filter(task=>TF.includes(task.timeframe)&&Number.isFinite(task.nextRetryAt)&&task.nextRetryAt>0&&(task.status==="failed"||(task.status==="pending"&&task.timeframe==="2H"&&String(task.lastError||"").startsWith("2H verification deferred:")))).map(task=>task.nextRetryAt);
       if(retryTimes.length)scheduleRetry(Math.max(1000,Math.min(...retryTimes)-Date.now()));
      }
     return summary;
