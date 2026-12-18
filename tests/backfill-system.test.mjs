@@ -213,6 +213,16 @@ test("independent backfill repairs incomplete periods, preserves valid rows, and
  const realNow=Date.now,stableNow=Math.floor(realNow()/(2*hour*1000))*2*hour*1000+30*60*1000;Date.now=()=>stableNow;
  const seeded=await seed(),oldFetch=globalThis.fetch,events=[],updated=[];let verifyCalls=0;
  const now=Date.now(),currentHour=Math.floor(now/3600000)*hour;
+  const extraDB=await openMarketDB(),extraTx=extraDB.transaction(["candleRows","seriesMeta"],"readwrite");
+  for(const tf of ["15m","30m","8H"]){
+   const step=tf==="15m"?900:tf==="30m"?1800:8*hour,expected=expectedLatestCandleTimestamp(tf,now),key="gate-usdt:SIM_USDT:"+tf;
+   const rows=Array.from({length:12},(_,i)=>candle(expected-(11-i)*step)),oldest=rows[0][0];
+   for(const row of rows)extraTx.objectStore("candleRows").put({id:key+"|"+row[0],series:key,t:row[0],v:row[1],c:row[2],h:row[3],l:row[4],o:row[5]});
+   const probeFrom=Math.max(0,oldest-100*step),probe2To=probeFrom-1,probe2From=Math.max(0,probe2To-100*step+1);
+   const proof={version:2,seriesKey:key,timeframe:tf,oldestTimestamp:oldest,method:"gate-api-empty-multi-window-confirmed",firstVerifiedAt:now-60000,verifiedAt:now,confirmationRounds:2,probeWindows:[{from:probeFrom,to:oldest-1},{from:probe2From,to:probe2To}],emptyWindows:2};
+   extraTx.objectStore("seriesMeta").put({id:key,historyComplete:true,historyBoundaryReached:true,historyBoundaryStatus:proof.method,historyBoundaryProof:proof,latestGapStatus:"clear",requestStatus:"history-complete-verified",candleCount:rows.length,oldestTimestamp:oldest,newestTimestamp:expected,fullHistoryGateAuditVersion:2,fullHistoryGateVerifiedAt:now,cacheIntegrityStatus:"verified",structureVerified:true,cacheIntegrityIssues:[],cacheIntegrityCheckedAt:now});
+  }
+  await new Promise((resolve,reject)=>{extraTx.oncomplete=resolve;extraTx.onerror=extraTx.onabort=()=>reject(extraTx.error)});extraDB.close();
  let historical4hPageSent=false,latestRequests=0;
  const hourly=Array.from({length:12},(_,i)=>candle(currentHour-(11-i)*hour));
  globalThis.fetch=async input=>{
@@ -472,16 +482,6 @@ test("lease renewal failure aborts the current scan and automatically reacquires
   const url=new URL(String(input)),interval=url.searchParams.get("interval");
   if(url.searchParams.has("from"))return Promise.resolve(response([]));
   const now=Date.now(),currentHour=Math.floor(now/3600000)*hour;
-  const extraDB=await openMarketDB(),extraTx=extraDB.transaction(["candleRows","seriesMeta"],"readwrite");
-  for(const tf of ["15m","30m","8H"]){
-   const step=tf==="15m"?900:tf==="30m"?1800:8*hour,expected=expectedLatestCandleTimestamp(tf,now),key="gate-usdt:SIM_USDT:"+tf;
-   const rows=Array.from({length:12},(_,i)=>candle(expected-(11-i)*step)),oldest=rows[0][0];
-   for(const row of rows)extraTx.objectStore("candleRows").put({id:key+"|"+row[0],series:key,t:row[0],v:row[1],c:row[2],h:row[3],l:row[4],o:row[5]});
-   const probeFrom=Math.max(0,oldest-100*step),probe2To=probeFrom-1,probe2From=Math.max(0,probe2To-100*step+1);
-   const proof={version:2,seriesKey:key,timeframe:tf,oldestTimestamp:oldest,method:"gate-api-empty-multi-window-confirmed",firstVerifiedAt:now-60000,verifiedAt:now,confirmationRounds:2,probeWindows:[{from:probeFrom,to:oldest-1},{from:probe2From,to:probe2To}],emptyWindows:2};
-   extraTx.objectStore("seriesMeta").put({id:key,historyComplete:true,historyBoundaryReached:true,historyBoundaryStatus:proof.method,historyBoundaryProof:proof,latestGapStatus:"clear",requestStatus:"history-complete-verified",candleCount:rows.length,oldestTimestamp:oldest,newestTimestamp:expected,fullHistoryGateAuditVersion:2,fullHistoryGateVerifiedAt:now,cacheIntegrityStatus:"verified",structureVerified:true,cacheIntegrityIssues:[],cacheIntegrityCheckedAt:now});
-  }
-  await new Promise((resolve,reject)=>{extraTx.oncomplete=resolve;extraTx.onerror=extraTx.onabort=()=>reject(extraTx.error)});extraDB.close();
   if(interval==="1h")return Promise.resolve(response(Array.from({length:12},(_,i)=>candle(currentHour-(11-i)*hour))));
   const tf=interval==="15m"?"15m":interval==="30m"?"30m":interval==="4h"?"4H":"8H",step=tf==="15m"?900:tf==="30m"?1800:tf==="4H"?4*hour:8*hour,expected=expectedLatestCandleTimestamp(tf,now);
   return Promise.resolve(response([candle(expected-2*step),candle(expected-step),candle(expected)]));
