@@ -128,7 +128,7 @@ async function seedIncompleteOneHourWithCompletedTwoHour(){
  marketTx.objectStore("seriesMeta").put({id:hourlyKey,historyComplete:false,historyBoundaryReached:false,candleCount:0,oldestTimestamp:null,newestTimestamp:null,requestStatus:"history-gap-pending"});
  await new Promise((resolve,reject)=>{marketTx.oncomplete=resolve;marketTx.onerror=marketTx.onabort=()=>reject(marketTx.error)});
  const backTx=back.transaction(["tasks"],"readwrite"),store=backTx.objectStore("tasks");
- for(const tf of ["1H","2H","4H","8H","D"]){
+ for(const tf of ["15m","30m","1H","2H","4H","8H"]){
   const id="gate-usdt:"+contract+":"+tf;
   store.put({id,key:id,symbol:"SIM",contract,timeframe:tf,status:tf==="2H"?"completed":"failed",attempt:1,nextRetryAt:Date.now()+60000,historyCursor:null,updatedAt:Date.now()});
  }
@@ -136,7 +136,7 @@ async function seedIncompleteOneHourWithCompletedTwoHour(){
  market.close();back.close();return {twoHourKey:key};
 }
 async function seed(){
- const keys=["1H","2H","4H","8H","D"].map(tf=>"gate-usdt:SIM_USDT:"+tf),cleanupMarket=await openMarketDB();
+ const keys=["15m","30m","1H","2H","4H","8H"].map(tf=>"gate-usdt:SIM_USDT:"+tf),cleanupMarket=await openMarketDB();
  await clearMarketSeries(cleanupMarket,keys);cleanupMarket.close();
  const cleanupBackfill=await openBackfillDB(),cleanupTx=cleanupBackfill.transaction(["tasks","staging"],"readwrite");
  for(const key of keys){cleanupTx.objectStore("tasks").delete(key);const req=cleanupTx.objectStore("staging").index("series").getAll(key);req.onsuccess=()=>{for(const row of req.result||[])cleanupTx.objectStore("staging").delete(row.id)}}
@@ -223,12 +223,12 @@ test("independent backfill repairs incomplete periods, preserves valid rows, and
    if(interval==="4h"&&!historical4hPageSent){historical4hPageSent=true;return response([candle(Math.floor(to/(4*hour))*4*hour)])}
    if(from<currentHour-100*hour)return response([]);
    if(interval==="1h"){const rows=[];for(let t=from;t<=to;t+=hour)rows.push(candle(t));return response(rows)}
-   const tf=interval==="4h"?"4H":interval==="8h"?"8H":"D",step=tf==="4H"?4*hour:tf==="8H"?8*hour:24*hour,rows=[];
+   const tf=interval==="15m"?"15m":interval==="30m"?"30m":interval==="4h"?"4H":"8H",step=tf==="15m"?900:tf==="30m"?1800:tf==="4H"?4*hour:8*hour,rows=[];
    for(let t=from;t<=to;t+=step)rows.push(candle(t));
    return response(rows);
   }
   if(interval==="1h")return response(hourly);
-  const tf=interval==="4h"?"4H":interval==="8h"?"8H":"D",step=tf==="4H"?4*hour:tf==="8H"?8*hour:24*hour,expected=expectedLatestCandleTimestamp(tf,now);
+  const tf=interval==="15m"?"15m":interval==="30m"?"30m":interval==="4h"?"4H":"8H",step=tf==="15m"?900:tf==="30m"?1800:tf==="4H"?4*hour:8*hour,expected=expectedLatestCandleTimestamp(tf,now);
   return response([candle(expected-2*step),candle(expected-step),candle(expected)]);
  };
  const system=createV10BackfillSystem({instruments:[{symbol:"SIM",gateContract:"SIM_USDT"}],isHidden:()=>false,onSeriesUpdated:async detail=>{updated.push(detail);return {emaUpdated:true,emaVerified:true}},verifySeries:async()=>{verifyCalls++;return true},onState:s=>events.push(s)});
@@ -324,7 +324,7 @@ test("independent backfill repairs incomplete periods, preserves valid rows, and
 });
 
 
-test("2H completed state is revoked until the 1H source is fully verified", async()=>{
+test("inactive 2H legacy records are ignored by the V14 backfill plan", async()=>{
  const seeded=await seedIncompleteOneHourWithCompletedTwoHour(),events=[];
  const system=createV10BackfillSystem({instruments:[{symbol:"SIM",gateContract:"SIM_USDT"}],isHidden:()=>false,onState:s=>events.push(s)});
  try{
@@ -561,7 +561,7 @@ test("saved history cursor is advisory and reconciles to the actual local oldest
 
 test("one local cache read failure is isolated to its series and does not abort the full patrol", async()=>{
  const contract="FAULT_USDT",events=[],market=await openMarketDB(),back=await openBackfillDB();
- const tasks=["1H","2H","4H","8H","D"].map(timeframe=>{
+ const tasks=["15m","30m","1H","4H","8H"].map(timeframe=>{
   const key="gate-usdt:"+contract+":"+timeframe;
   return {id:key,key,symbol:"FAULT",contract,timeframe,status:"failed",attempt:1,nextRetryAt:Date.now()+120000,historyCursor:null};
  });
@@ -582,7 +582,7 @@ test("one local cache read failure is isolated to its series and does not abort 
  const system=createV10BackfillSystem({instruments:[{symbol:"FAULT",gateContract:contract}],isHidden:()=>false,onState:event=>events.push(event)});
  try{
   await system.start("manual-refresh");
-  assert.equal(injected,2,"the local cache read fault must be isolated to its series during the direct scan and the independent 2H source audit");
+  assert.equal(injected,1,"the local cache read fault must be isolated to its series during the direct active-period scan; inactive 2H is not audited");
   assert.equal(events.filter(event=>event.status==="backfill-series-cache-check-failed").length,0);
   assert.equal(events.filter(event=>event.status==="backfill-series-cache-read-failed").length,0);
   assert.equal(events.filter(event=>event.status==="backfill-series-failed").length,5,"each series failure must be recorded independently without aborting the patrol");
