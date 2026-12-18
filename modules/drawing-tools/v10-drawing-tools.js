@@ -103,17 +103,26 @@ export function mountV10DrawingTools({app,onModeChange=()=>{}}){
  function finishActive(){clearHold();if(active?.points?.length){strokes.push(active);save();setInk(strokes.length>0);}active=null;activeId=null;}
  function resize(){
   const rect=app.getBoundingClientRect(),nextDpr=Math.min(window.devicePixelRatio||1,2),w=Math.max(1,rect.width),h=Math.max(1,rect.height);
-  if(viewW!==w||viewH!==h){const sx=w/viewW,sy=h/viewH;const scalePoint=p=>({x:p.x*sx,y:p.y*sy});
+  const sizeChanged=viewW!==w||viewH!==h,dprChanged=dpr!==nextDpr;
+  const backingWidth=Math.max(1,Math.round(w*nextDpr)),backingHeight=Math.max(1,Math.round(h*nextDpr));
+  const backingChanged=canvas.width!==backingWidth||canvas.height!==backingHeight;
+  if(!sizeChanged&&!dprChanged&&!backingChanged)return;
+  if(sizeChanged){const sx=w/viewW,sy=h/viewH;const scalePoint=p=>({x:p.x*sx,y:p.y*sy});
    const scaleShape=s=>{if(!s)return s;const z={...s};for(const k of ["a","b"])if(z[k])z[k]=scalePoint(z[k]);if(z.points)z.points=z.points.map(scalePoint);if(z.type==="ellipse"){z.cx*=sx;z.cy*=sy;z.rx*=sx;z.ry*=sy;}if(z.type==="arrow"){z.k*=Math.hypot(sx,sy)/Math.SQRT2;z.length*=Math.hypot(sx,sy)/Math.SQRT2;}return z;};
    strokes=strokes.map(s=>({...s,points:s.points.map(scalePoint),shape:scaleShape(s.shape)}));
    if(active)active={...active,points:active.points.map(scalePoint),shape:scaleShape(active.shape)};
    viewW=w;viewH=h;save();
   }
-  if(dpr!==nextDpr){dpr=nextDpr;makeTile();brushKey="";}canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
-  canvas.style.width=w+"px";canvas.style.height=h+"px";brushKey="";redraw();
+  if(dprChanged){dpr=nextDpr;makeTile();brushKey="";}
+  if(canvas.width!==backingWidth)canvas.width=backingWidth;
+  if(canvas.height!==backingHeight)canvas.height=backingHeight;
+  const cssWidth=w+"px",cssHeight=h+"px";
+  if(canvas.style.width!==cssWidth)canvas.style.width=cssWidth;
+  if(canvas.style.height!==cssHeight)canvas.style.height=cssHeight;
+  redraw();
  }
  function load(next){
-  clearHold();active=null;symbol=validSymbol(next)?next:"";
+  cancelInteractionPointers();clearHold();active=null;symbol=validSymbol(next)?next:"";
   try{const data=symbol?JSON.parse(localStorage.getItem(key())||"[]"):[];strokes=Array.isArray(data)?data.filter(s=>Array.isArray(s.points)&&s.points.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y))):[];}
   catch(_){strokes=[];}
   setInk(strokes.length>0);redraw();
