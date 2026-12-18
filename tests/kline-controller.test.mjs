@@ -188,11 +188,11 @@ test("builds a unique full-universe patrol plan for all 22 instruments and five 
   const plan = buildPatrolPlan(instruments, "SIM7", "8H");
   assert.equal(plan.length, 110);
   assert.equal(new Set(plan.map(task => task.key)).size, 110);
-  assert.deepEqual(plan.slice(0, 5).map(task => task.timeframe), ["8H", "1H", "2H", "4H", "D"]);
+  assert.deepEqual(plan.slice(0, 5).map(task => task.timeframe), ["8H", "15m", "30m", "1H", "4H"]);
   assert.equal(plan[0].symbol, "SIM7");
   assert.equal(plan[0].contract, "SIM7_USDT");
   assert.equal(plan[5].symbol, "SIM0");
-  assert.ok(plan.every(task => ["1H", "2H", "4H", "8H", "D"].includes(task.timeframe)));
+  assert.ok(plan.every(task => ["15m", "30m", "1H", "4H", "8H"].includes(task.timeframe)));
 });
 
 test("daily candles align to Beijing midnight rather than UTC midnight", () => {
