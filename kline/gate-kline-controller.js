@@ -54,9 +54,10 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
    const historyBoundaryReached=rows.length>0&&rows[0].t<=start+TF[tf];
    await putMeta({key,updatedAt:Date.now(),earliest:rows[0]?.t??null,latest:rows.at(-1)?.t??null,latestExpected:latest,gapCount:miss.reduce((n,g)=>n+g.count,0),misaligned,verified:ok,historyBoundaryReached,emaVersion:EMA_VERSION});
    if(current.contract===item.contract&&current.timeframe===tf){activeRows=rows;render(rows,tf);emit(ok?"integrity-ok":"integrity-pending",{symbol:item.symbol,timeframe:tf,gaps:miss,misaligned,latest,lastExpected:latest});}
-   if(!ok)emit("repair-incomplete",{contract:item.contract,timeframe:tf,gaps:miss,misaligned,latest,lastExpected:latest});
+   if(!ok){emit("repair-incomplete",{contract:item.contract,timeframe:tf,gaps:miss,misaligned,latest,lastExpected:latest});scheduleRepairRetry(item,tf);}
+   else{const timer=retryTimers.get(key);if(timer)clearTimeout(timer);retryTimers.delete(key);retryAttempts.delete(key);}
    return ok;
-  })().catch(e=>{diag.failures++;emit("repair-failed",{contract:item.contract,timeframe:tf,error:String(e)});throw e;}).finally(()=>repairing.delete(key));
+  })().catch(e=>{diag.failures++;emit("repair-failed",{contract:item.contract,timeframe:tf,error:String(e)});scheduleRepairRetry(item,tf);throw e;}).finally(()=>repairing.delete(key));
   repairing.set(key,job);return job;
  }
  function render(rows,tf,cachedEma=null){if(!rows?.length)return;view.setCandles(rows);try{const key=keyOf(current.contract,tf),now=Math.floor((Date.now()+serverOffset)/1000),done=closed(rows,tf,now),last=done.at(-1),marker=[rows[0]?.t??0,rows.length,last?.t??0,last?.c??0].join(":");if(!cachedEma&&emaRenderMarkers.get(key)===marker)return;const e=emaData(rows,tf,now),valid=cachedEma&&cachedEma.version===EMA_VERSION&&cachedEma.signature===e.signature&&JSON.stringify(cachedEma.timestamps)===JSON.stringify(e.timestamps);const values=valid?cachedEma.values:e.values;view.setVegasEmaCandles(rows,values);emaRenderMarkers.set(key,marker);if(!valid)void writeEma(key,{version:EMA_VERSION,signature:e.signature,timestamps:e.timestamps,values:e.values,updatedAt:Date.now()}).catch(()=>{});}catch(err){console.warn("[V14 EMA]",err);}}
