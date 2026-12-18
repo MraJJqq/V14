@@ -40,10 +40,16 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
  async function repair(item,tf,force=false){
   const key=keyOf(item.contract,tf);if(repairing.has(key))return repairing.get(key);
   const job=(async()=>{diag.repairs++;const now=Math.floor((Date.now()+serverOffset)/1000),latest=align(now,tf)-TF[tf];let rows=await read(key),meta=await getMeta(key);
-   const start=historyStarts.get(item.contract)??(rows[0]?.t??latest-365*86400);let from=rows.length?rows[0].t:start,to=latest;
-   if(!rows.length||!meta?.historyBoundaryReached){from=start;to=latest;}
-   else if(rows.length&&!force){const missing=gaps(rows,tf);if(missing.length){from=Math.max(rows[0].t,missing[0].from-TF[tf]);to=Math.min(latest,missing.at(-1).to+TF[tf]);}else from=Math.max(rows[0].t,rows.at(-1).t-TF[tf]*2);}
-   if(from<=to){const fresh=await fetchHistory(item.contract,tf,from,to,async batch=>{await write(key,batch);if(current.contract===item.contract&&current.timeframe===tf){activeRows=merge(activeRows,batch);render(activeRows,tf);}});rows=merge(rows,fresh);}
+   const start=historyStarts.get(item.contract)??(rows[0]?.t??latest-365*86400),ranges=[];
+   const addRange=(from,to)=>{from=Math.max(start,Math.floor(from));to=Math.min(latest,Math.floor(to));if(from<=to)ranges.push({from,to});};
+   if(!rows.length){const recentFrom=Math.max(start,latest-TF[tf]*(PAGE-1));addRange(recentFrom,latest);if(recentFrom>start)addRange(start,recentFrom-TF[tf]);}
+   else{
+    if(!meta?.historyBoundaryReached&&rows[0].t>start+TF[tf])addRange(start,rows[0].t-TF[tf]);
+    for(const gap of gaps(rows,tf))addRange(gap.from-TF[tf],gap.to+TF[tf]);
+    const last=closed(rows,tf,now).at(-1)?.t??0;if(last<latest||force)addRange(Math.max(start,(rows.at(-1)?.t??latest)-TF[tf]*2),latest);
+   }
+   ranges.sort((a,b)=>b.to-a.to);
+   for(const range of ranges){const fresh=await fetchHistory(item.contract,tf,range.from,range.to,async batch=>{await write(key,batch);if(current.contract===item.contract&&current.timeframe===tf){activeRows=merge(activeRows,batch);render(activeRows,tf);}});rows=merge(rows,fresh);}
    const miss=gaps(rows,tf),misaligned=aligned(rows,tf),last=closed(rows,tf,now).at(-1)?.t??0,ok=rows.length>0&&miss.length===0&&misaligned===0&&last===latest;
    const historyBoundaryReached=rows.length>0&&rows[0].t<=start+TF[tf];
    await putMeta({key,updatedAt:Date.now(),earliest:rows[0]?.t??null,latest:rows.at(-1)?.t??null,latestExpected:latest,gapCount:miss.reduce((n,g)=>n+g.count,0),misaligned,verified:ok,historyBoundaryReached,emaVersion:EMA_VERSION});
