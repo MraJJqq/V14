@@ -5,7 +5,7 @@
  */
 const BUILD_RELEASE = "v10-20261213-01";
 const BASE_URL = new URL("./", import.meta.url);
-const RELOAD_KEY = "vegas-v9-update-reload:";
+const RELOAD_KEY = "vegas-v14-update-reload:";
 let checking = false;
 let pendingRelease = "";
 let reloadWatch = 0;
