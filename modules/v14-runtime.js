@@ -39,7 +39,7 @@ const rotationPause=createKlineRotationPause({target:klineHost,onToggle:()=>setU
 lifecycle.listen(document,"keydown",event=>{if(event.code!=="Space"||event.repeat)return;const t=event.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;event.preventDefault();setUserRotationPaused(!userRotationPaused);},{capture:true,passive:false});
 const apiBase="https://api.gateio.ws/api/v4";
 const controllerState=()=>controller?.state||{symbol:"",contract:"",timeframe};
-controller=createBitgetKlineController({view,instruments:INSTRUMENTS,isHidden:hidden,onState:state=>{if(["repair-failed","selection-failed","realtime-gap-repair-failed"].includes(state.status))console.warn("[V14 Bitget]",state);}});
+controller=createGateKlineController({view,instruments:INSTRUMENTS,isHidden:hidden,onState:state=>{if(["repair-failed","selection-failed","realtime-gap-repair-failed"].includes(state.status))console.warn("[V14 Gate]",state);}});
 function selectSymbol(symbol){const item=activeUniverse.find(x=>x.symbol===symbol);if(!item)return Promise.resolve(false);drawingTools.setSymbol(symbol);return controller.select(symbol,item.contract,timeframe);}
 const cardWsTickerAt=new Map();
 function publishCardQuote(contract,row,source="ws"){
@@ -57,10 +57,10 @@ async function refreshCardQuote(item){
  try{
   const url=apiBase+"/futures/usdt/tickers?contract="+encodeURIComponent(item.contract);
   const response=await fetch(url,{cache:"no-store",headers:{Accept:"application/json"}});
-  if(!response.ok)throw new Error("Bitget ticker HTTP "+response.status);
-  const json=await response.json();if(!Array.isArray(json))throw new Error("Bitget ticker response "+json.code);
+  if(!response.ok)throw new Error("Gate ticker HTTP "+response.status);
+  const json=await response.json();if(!Array.isArray(json))throw new Error("Gate ticker response invalid");
   const row=Array.isArray(json)?json[0]:null;
-  if(!publishCardQuote(item.contract,row,"rest"))throw new Error("Bitget ticker payload invalid");
+  if(!publishCardQuote(item.contract,row,"rest"))throw new Error("Gate ticker payload invalid");
  }catch(error){console.warn("[V14 card REST fallback]",item.contract,String(error))}
  finally{cardQuoteRequests.delete(item.contract)}
 }
@@ -68,15 +68,15 @@ async function refreshAllCardQuotes(){
  if(hidden())return;
  try{
   const response=await fetch(apiBase+"/futures/usdt/tickers",{cache:"no-store",headers:{Accept:"application/json"}});
-  if(!response.ok)throw new Error("Bitget tickers HTTP "+response.status);
-  const json=await response.json();if(json.code!=="00000"||!Array.isArray(json.data))throw new Error("Bitget tickers response invalid");
+  if(!response.ok)throw new Error("Gate tickers HTTP "+response.status);
+  const json=await response.json();if(!Array.isArray(json))throw new Error("Gate tickers response invalid");
   const rows=new Map(json.map(row=>[row.contract,row]));
   for(const item of INSTRUMENTS){const row=rows.get(item.contract);if(row)publishCardQuote(item.contract,row,"rest")}
  }catch(error){console.warn("[V14 card initial REST]",String(error))}
 }
 function startMarketSubscriptions(){
  if(subscriptionManager)return;
- subscriptionManager=createBitgetWebSocketSubscriptions({
+ subscriptionManager=createGateWebSocketSubscriptions({
   instruments:INSTRUMENTS,
   onCandle:(contract,tf,rows,meta)=>{
    if(!controllerReady){if(pendingRealtime.length>=500)pendingRealtime.shift();pendingRealtime.push([contract,tf,rows,meta]);return}
