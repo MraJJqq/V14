@@ -12,7 +12,8 @@ function emaRecordSignature(record){
  return (a>>>0).toString(36)+":"+(b>>>0).toString(36);
 }
 function hasCurrentEmaPeriods(meta){return Array.isArray(meta?.periods)&&meta.periods.length===EMA_PERIODS.length&&EMA_PERIODS.every((period,index)=>meta.periods[index]===period)}
-const TIMEFRAMES=Object.freeze(["1H","2H","4H","8H","D","15m","30m"]);\nconst ACTIVE_TIMEFRAMES=Object.freeze(["15m","30m","1H","4H","8H"]);
+const TIMEFRAMES=Object.freeze(["1H","2H","4H","8H","D","15m","30m"]);
+const ACTIVE_TIMEFRAMES=Object.freeze(["15m","30m","1H","4H","8H"]);
 const MS=Object.freeze({"15m":900000,"30m":1800000,"1H":3600000,"2H":7200000,"4H":14400000,"8H":28800000,"D":86400000});
 export const GATE_REQUEST_TIMEOUT_MS=15000;
 const PAGE=2000,API="https://api.gateio.ws/api/v4/futures/usdt";
