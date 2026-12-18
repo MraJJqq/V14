@@ -295,9 +295,9 @@ test("realtime continuity and reconnect recovery verify persisted K-lines before
   assert.match(controller,/(?:const|let) writeResult=await flushPendingWrites\(\)/);
   assert.match(controller,/status:ok\?"websocket-resync-latest-completed":"websocket-resync-latest-incomplete"/);
   assert.match(controller,/failedKeys\.push\(key\)/);
-  assert.match(controller,/source:"daily-native-refresh-history-check"/);
-  assert.match(controller,/source:"realtime-2h-aggregation-history-check"/);
-  assert.match(controller,/timeframe:"2H",key:twoHourKey/);
+  assert.match(controller,/const native=\[\["15m","15m"\],\["30m","30m"\],\["1H","1h"\],\["4H","4h"\],\["8H","8h"\]\]/);
+  const resync=controller.slice(controller.indexOf("async function resyncLatest()"),controller.indexOf("async function ingestRealtime("));
+  assert.doesNotMatch(resync,/dailyKey|twoHourKey|refreshNativeDaily/,"inactive legacy periods must not be requested on reconnect");
   assert.match(controller,/pendingWriteCount>0\?pendingWriteCount:0/);
   assert.match(controller,/pendingWriteCount,persisted:writeResult\?\.ok===true&&pendingWriteCount===0/);
   assert.match(controller,/if\(resyncPromise\)return resyncPromise/);
