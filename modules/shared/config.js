@@ -1,1 +1,1 @@
-export const V13_CONFIG=Object.freeze({app:Object.freeze({name:"VEGAS V13",instrumentCount:11,timeframe:"4H",timeframeSeconds:14400,historyTargetDays:null,marketDataSource:"Bitget"}),visual:Object.freeze({accidentalTextSelection:false})});
+export const V14_CONFIG=Object.freeze({app:Object.freeze({name:"VEGAS V14",instrumentCount:11,timeframe:"4H",timeframeSeconds:14400,historyTargetDays:null,marketDataSource:"Gate.io",timeframes:Object.freeze(["15m","30m","1H","4H","8H"])}),visual:Object.freeze({accidentalTextSelection:false})});
