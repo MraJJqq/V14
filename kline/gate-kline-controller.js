@@ -2,7 +2,7 @@ import { isValidHistoryBoundaryProof } from "./history-boundary-proof.js?v=v10-h
 import { EMA_PERIODS, calculateVegasEma, emaSourceSignature, advanceEmaValue, seedEmaValue } from "./ema-engine.js?v=v10-local-kline-20261202-3";
 import { withKlineSeriesLock } from "./series-coordinator.js";
 import { requestGateJSON } from "./gate-request-scheduler.js?v=v10-kline-coordination-20261206-8";
-const DB_NAME="vegas-v9-market-cache",DB_VERSION=3,LEGACY_STORE="candles",STORE="candleRows",META_STORE="seriesMeta",EMA_STORE="emaRows",EMA_VERSION=6;
+const DB_NAME="vegas-v14-market-cache",DB_VERSION=3,LEGACY_STORE="candles",STORE="candleRows",META_STORE="seriesMeta",EMA_STORE="emaRows",EMA_VERSION=6;
 function emaRecordSignature(record){
  let a=2166136261,b=2246822519;
  for(const period of EMA_PERIODS){
@@ -12,8 +12,8 @@ function emaRecordSignature(record){
  return (a>>>0).toString(36)+":"+(b>>>0).toString(36);
 }
 function hasCurrentEmaPeriods(meta){return Array.isArray(meta?.periods)&&meta.periods.length===EMA_PERIODS.length&&EMA_PERIODS.every((period,index)=>meta.periods[index]===period)}
-const TIMEFRAMES=Object.freeze(["1H","2H","4H","8H","D"]);
-const MS=Object.freeze({"1H":3600000,"2H":7200000,"4H":14400000,"8H":28800000,"D":86400000});
+const TIMEFRAMES=Object.freeze(["15m","30m","1H","4H","8H"]);
+const MS=Object.freeze({"15m":900000,"30m":1800000,"1H":3600000,"2H":7200000,"4H":14400000,"8H":28800000,"D":86400000});
 export const GATE_REQUEST_TIMEOUT_MS=15000;
 const PAGE=2000,API="https://api.gateio.ws/api/v4/futures/usdt";
 const sourceTimestamp=()=>{const wall=Date.now(),perf=globalThis.performance,high=Number(perf?.timeOrigin)+Number(perf?.now?.());return Number.isFinite(high)&&Math.abs(high-wall)<1000?high:wall+(Number(perf?.now?.())||0)/1e6};
@@ -783,7 +783,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
      candles=merge(snapshot.candles||[]);loadedKey=key;complete=isHistorySnapshotVerified(snapshot,candles,timeframe);
      render(candles,selection,timeframe,emaValues||null,emaResult.deferred);
     }
-    if(key.startsWith("gate-usdt:")&&key.endsWith(":1H")&&canWork()){
+    if(TIMEFRAMES.includes("2H")&&key.startsWith("gate-usdt:")&&key.endsWith(":1H")&&canWork()){
      const sourceContract=key.slice(10,-3),hourlyRows=normalize(snapshot.candles,"1H");
      const closedPairs=aggregate2H(hourlyRows.slice(-8)),twoKey=keyOf(sourceContract,"2H");
      const twoSnapshot=await read(twoKey),byTime=new Map((twoSnapshot.candles||[]).map(row=>[row.t,row]));
@@ -813,7 +813,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
      if(twoHourGaps.length){if(!realtimeGapAlerts.has(twoKey)){realtimeGapAlerts.add(twoKey);onState({status:"cache-integrity-mismatch",key:twoKey,contract:sourceContract,timeframe:"2H",gapCount:twoHourGaps.length,gaps:twoHourGaps.slice(0,5),source:"realtime-2h-aggregation-history-check"});}}else realtimeGapAlerts.delete(twoKey);
     }
     const seriesTimeframe=key.slice(key.lastIndexOf(":")+1);
-    if(["1H","4H","8H"].includes(seriesTimeframe)&&/websocket|realtime/i.test(String(p.status||""))){
+    if(["15m","30m","1H","4H","8H"].includes(seriesTimeframe)&&/websocket|realtime/i.test(String(p.status||""))){
      const recentGaps=findRealtimeCandleGaps(snapshot.candles,p.rows,seriesTimeframe);
      if(recentGaps.length){if(!realtimeGapAlerts.has(key)){realtimeGapAlerts.add(key);onState({status:"cache-integrity-mismatch",key,timeframe:seriesTimeframe,gapCount:recentGaps.length,gaps:recentGaps.slice(0,5),source:"realtime-continuity-check"});}}else realtimeGapAlerts.delete(key);
     }
@@ -898,7 +898,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
   if(resyncPromise)return resyncPromise;
   if(!canWork())return false;
   const run=(async()=>{
-  const native=[["1H","1h"],["4H","4h"],["8H","8h"]],jobs=[],series=[];
+  const native=[["15m","15m"],["30m","30m"],["1H","1h"],["4H","4h"],["8H","8h"]],jobs=[],series=[];
   for(const item of instruments){
    const nextContract=item.gateContract||String(item.contract||"").replace(/USDT$/,"_USDT");
    if(!nextContract)continue;
@@ -931,7 +931,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
   return resyncPromise;
  }
  async function ingestRealtime(nextContract,tf,rawRows){
-  if(stopped||!canWork()||!nextContract||!["1H","4H","8H","D"].includes(tf))return false;
+  if(stopped||!canWork()||!nextContract||!["15m","30m","1H","4H","8H"].includes(tf))return false;
   // Gate WS exposes a native 1d feed without a timezone selector. Use its updates
   // as a realtime trigger, then fetch the native UTC+8 daily candle via REST;
   // never relabel a UTC0 daily OHLCV bar as a UTC+8 candle.
