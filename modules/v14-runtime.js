@@ -93,7 +93,7 @@ function startMarketSubscriptions(){
   },
   onTicker:(contract,row)=>publishCardQuote(contract,row),
   onTickerStale:contract=>{const item=INSTRUMENTS.find(value=>GATE_CONTRACTS[value.symbol]===contract);if(item)void refreshCardQuote(item);},
-  onResync:()=>{if(controllerReady)void controller.resyncLatest();},
+  onResync:()=>{if(controllerReady)void controller.resyncLatest().catch(error=>console.warn("[V14 Gate resync]",error));},
   isHidden:hidden,
   onState:state=>{
    if(["websocket-subscribe-failed","websocket-subscribe-ack-timeout","websocket-heartbeat-timeout","websocket-reconnect-scheduled","websocket-ticker-stale"].includes(state.status))console.warn("[V14 Gate WS]",state);
