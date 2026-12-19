@@ -89,3 +89,14 @@ test("same-candle WebSocket writes skip EMA persistence and reuse the cached clo
   "same-candle repaint preserves the current EMA without scanning its full source again");
  assert.match(source,/const realtimeLatestOnly=\/websocket\|realtime\/i\.test\(String\(status\|\|""\)\)&&incomingRows\.length===1/);
 });
+
+
+test("active EMA rollover reuses the validated live cache before reading all EMA records",async()=>{
+ const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
+ const flush=source.match(/async function flushPendingWrites\(\)[\s\S]*?\n async function request/);
+ assert.ok(flush,"realtime persistence flush must exist");
+ const hotIndex=flush[0].indexOf("getHotEmaForSource(key,candles,timeframe)");
+ const dbIndex=flush[0].indexOf("const db=await getDB()");
+ assert.ok(hotIndex>=0&&dbIndex>hotIndex,"a matching live EMA should be reused before the full IndexedDB EMA read");
+ assert.match(source,/function getHotEmaForSource\(key,rows,tf\)[\s\S]*?entry\.signature!==closedEmaSourceSignature\(rows,tf\)/);
+});
