@@ -805,9 +805,10 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
     let emaValues=emaResult.values||null;
     if(isActive(contract,timeframe)&&key===keyOf(contract,timeframe)&&canWork()&&!pendingWrites.has(key)){
      if(emaResult.updated&&!emaValues){const db=await getDB();emaValues=db?await readEmaSeries(key,snapshot.candles,db):null;if(!emaValues)throw new Error("Active EMA display read failed after incremental update")}
-     candles=merge(snapshot.candles||[]);loadedKey=key;complete=isHistorySnapshotVerified(snapshot,candles,timeframe);
+     const previousCandles=candles;candles=merge(snapshot.candles||[]);loadedKey=key;complete=isHistorySnapshotVerified(snapshot,candles,timeframe);
+     const preserveExistingEma=sameEmaSourceRows(previousCandles,candles,timeframe);
      if(emaValues)setHotEma(key,candles,emaValues,closedEmaSourceSignature(candles,timeframe));else EMA_DISPLAY_HOT_CACHE.delete(key);
-     render(candles,selection,timeframe,emaValues||null,emaResult.deferred);
+     render(candles,selection,timeframe,emaValues||null,emaResult.deferred,true,preserveExistingEma);
     }
     const seriesTimeframe=key.slice(key.lastIndexOf(":")+1);
     if(["15m","30m","1H","4H","8H"].includes(seriesTimeframe)&&/websocket|realtime/i.test(String(p.status||""))){
@@ -848,7 +849,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
   for(const row of incoming){const prior=byTime.get(row.t);if(!prior||row.t===latestTime&&candleSourceWins(row,prior))byTime.set(row.t,row)}
   return [...byTime.values()].sort((a,b)=>a.t-b.t);
  }
- function render(rows,token=selection,tf=timeframe,emaValues=null,deferEma=false,preserveViewport=true){if(stopped||token!==selection||tf!==timeframe)return false;void deferEma;const w=frame?.contentWindow;if(!w)return false;const sourceRows=normalize(rows,tf),displayRows=normalize(sourceRows,tf),emaRows=emaCandlesForRender(sourceRows,displayRows,false),hasEma=!!emaValues&&typeof emaValues==="object"&&!Array.isArray(emaValues);if(hasEma){w.setCandles?.(displayRows,{preserveViewport});w.setVegasEmaCandles?.(emaRows,emaValues,false)}else{w.setVegasEmaCandles?.([],{ },false);w.setCandles?.(displayRows,{preserveViewport});w.setVegasEmaCandles?.(emaRows,null,false)}w.setHistoryStatus?.(symbol,displayRows.length,complete,complete?"ready":"loading","",tf);return true}
+ function render(rows,token=selection,tf=timeframe,emaValues=null,deferEma=false,preserveViewport=true,preserveEma=false){if(stopped||token!==selection||tf!==timeframe)return false;void deferEma;const w=frame?.contentWindow;if(!w)return false;const sourceRows=normalize(rows,tf),displayRows=normalize(sourceRows,tf),emaRows=emaCandlesForRender(sourceRows,displayRows,false),hasEma=!!emaValues&&typeof emaValues==="object"&&!Array.isArray(emaValues),sameSeries=loadedKey===keyOf(contract,tf);if(hasEma){w.setCandles?.(displayRows,{preserveViewport});w.setVegasEmaCandles?.(emaRows,emaValues,false)}else if(preserveEma&&sameSeries){w.setCandles?.(displayRows,{preserveViewport});w.setVegasEmaCandles?.(emaRows,null,true)}else{w.setVegasEmaCandles?.([],{ },false);w.setCandles?.(displayRows,{preserveViewport});w.setVegasEmaCandles?.(emaRows,null,false)}w.setHistoryStatus?.(symbol,displayRows.length,complete,complete?"ready":"loading","",tf);return true}
  function current(token=selection){return !stopped&&token===selection}
  async function resyncLatest(){
   if(resyncPromise)return resyncPromise;
@@ -937,8 +938,8 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
   // cache verification. Exchange-boundary completion remains a separate status.
   if(!isEmaLocalSourceReady(snapshot,rows,tf)){
    if(contract===nextContract&&timeframe===tf){
-    candles=retainActiveRows(nextContract,tf,rows);loadedKey=key;complete=false;
-    render(candles,selection,tf,null,true);
+    const previousCandles=candles;candles=retainActiveRows(nextContract,tf,rows);loadedKey=key;complete=false;
+    render(candles,selection,tf,null,true,true,sameEmaSourceRows(previousCandles,candles,tf));
    }
    return {key,count:rows.length,emaUpdated:false,emaVerified:false,emaDeferred:true};
   }
@@ -985,7 +986,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
    complete=cachedRows.length?isHistorySnapshotVerified(cached,cachedRows,tf):(sameSelectedSeries?previousComplete:false);
    onState({symbol,contract,timeframe,count:cachedRows.length,historyComplete:complete,status:"cache-loaded"});
    // Commit cached K-lines now, without waiting for IndexedDB EMA reads.
-   const displayCommitted=render(candles,token,tf,null,false,false);
+   const displayCommitted=render(candles,token,tf,null,false,false,sameSelectedSeries);
    if(!displayCommitted)onState({symbol,contract,timeframe:tf,key,status:"view-render-deferred",dataReady:true});
 
    void restoreEmaRepairTasks().catch(error=>onState({status:"ema-repair-task-recovery-failed",error:String(error?.message||error)}));
@@ -1028,7 +1029,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
    onState({symbol,contract,timeframe,count:candles.length,historyComplete:complete,status:"cache-read-failed",error:String(e?.message||e)});
    // On a failed cache read, commit only same-series/volatile fallback rows.
    // Never leave the previous symbol's K-line or EMA visible under the new Logo.
-   return render(candles,token,tf,null,false,false)&&loadedKey===key;
+   return render(candles,token,tf,null,false,false,sameSelectedSeries)&&loadedKey===key;
   }
  }
  function suspend(){paused=true;if(emaRepairTimer){clearTimeout(emaRepairTimer);emaRepairTimer=0;emaRepairTimerDue=0}if(cacheRetryTimer){clearTimeout(cacheRetryTimer);cacheRetryTimer=0}for(const controller of requestControllers)controller.abort("page-hidden");void flushPendingWrites()}
