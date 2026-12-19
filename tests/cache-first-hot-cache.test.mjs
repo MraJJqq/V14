@@ -37,3 +37,16 @@ test("EMA hot display values use constant-time row-identity validation", async (
     "K-line mutations must invalidate the corresponding EMA hot cache");
   assert.match(source, /hotCacheChannel\.onmessage=event=>\{const key=event\.data\?\.key;if\(typeof key===\"string\"\)\{hotSeriesCache\.delete\(key\);EMA_DISPLAY_HOT_CACHE\.delete\(key\)\}\}/);
 });
+
+
+test("persisted K-line merges rebind a still-valid EMA hot cache to the merged row snapshot", async () => {
+  const source = await readFile(new URL("../kline/gate-kline-controller.js", import.meta.url), "utf8");
+  const write = source.match(/tx\.oncomplete=\(\)=>\{memoryCache\.delete\(key\);memoryCacheIncomplete\.delete\(key\);([\s\S]*?)broadcastHotCacheInvalidation\(key\);resolve\(\)\}/);
+  assert.ok(write, "successful IndexedDB writes must reconcile local hot caches");
+  assert.match(write[1], /const hot=getHotSeries\(key\);let updatedRows=null/);
+  assert.match(write[1], /updatedRows=merge\(hot\.candles\|\|\[\],rows\)/);
+  assert.match(write[1], /sameEmaSourceRows\(hotEma\.rows,updatedRows,tf\)/,
+    "EMA compatibility must be checked against the full merged series, not the incoming write batch");
+  assert.match(write[1], /setHotEma\(key,updatedRows,hotEma\.values,emaSourceSignature\(updatedRows\)\)/,
+    "valid EMA values must be rebound to the exact merged K-line row identity");
+});
