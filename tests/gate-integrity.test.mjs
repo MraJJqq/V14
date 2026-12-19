@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { isValidCandle, findCandleGaps, findMissingRangeTimestamps, expectedLatestCandleTimestamp, hasLatestCoverage, buildPatrolPlan } from "../kline/gate-kline-controller.js";
 import { buildGateSubscriptionPlan, websocketReconnectDelay } from "../kline/gate-websocket-subscriptions.js";
 import { shouldRunFullHistoryAudit } from "../kline/backfill/v10-backfill-system.js";
-import { INSTRUMENTS, GATE_CONTRACTS } from "../modules/shared/universe-v13.js";
 await import("../modules/shared/instrument-catalog.js");
+const { INSTRUMENTS, GATE_CONTRACTS } = await import("../modules/shared/universe-v13.js");
 
 test("Gate contract mapping preserves the complete V13 instrument universe",()=>{
  assert.equal(INSTRUMENTS.length,11);
