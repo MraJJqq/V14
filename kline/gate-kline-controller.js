@@ -503,8 +503,9 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
  }
  async function refreshServerTimeIfStale(){
   if(serverTimeRefreshPromise)return serverTimeRefreshPromise;
-  const now=Date.now();
-  if(now-lastServerSyncAt<=30*60*1000||now-lastServerSyncAttemptAt<=5*60*1000)return false;
+  const now=Date.now(),sinceSuccess=now-lastServerSyncAt,sinceAttempt=now-lastServerSyncAttemptAt;
+  if((lastServerSyncAt>0&&sinceSuccess>=0&&sinceSuccess<=30*60*1000)||
+     (lastServerSyncAttemptAt>0&&sinceAttempt>=0&&sinceAttempt<=5*60*1000))return false;
   const run=(async()=>{
    try{const offsetMs=await syncServerTime();onState({status:"server-time-refreshed",offsetMs});return true}
    catch(error){onState({status:"server-time-refresh-failed",error:String(error?.message||error)});return false}
