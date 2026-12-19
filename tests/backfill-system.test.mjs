@@ -409,6 +409,7 @@ test("partial database startup failure releases the already-open backfill databa
 
 
 test("lease renewal failure aborts the current scan and automatically reacquires the lease", async()=>{
+ await seed();
  const events=[],originalFetch=globalThis.fetch,originalSetInterval=globalThis.setInterval,originalClearInterval=globalThis.clearInterval,originalSetTimeout=globalThis.setTimeout;
  const externalDB=await new Promise((resolve,reject)=>{
   const req=indexedDB.open("vegas-v14-backfill",2);
