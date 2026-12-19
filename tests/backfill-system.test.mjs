@@ -212,7 +212,15 @@ test("targeted internal-gap repair preserves a valid history-boundary proof with
   const meta=await readOne("seriesMeta",key);
   assert.equal(meta.historyBoundaryReached,true);
   assert.equal(meta.historyComplete,true);
- }finally{system.destroy();globalThis.fetch=oldFetch}
+ }finally{
+  system.destroy();globalThis.fetch=oldFetch;
+  const cleanMarket=await openMarketDB();await clearMarketSeries(cleanMarket,[key]);cleanMarket.close();
+  const cleanBack=await openBackfillDB(),cleanTx=cleanBack.transaction(["tasks","staging","locks"],"readwrite");
+  cleanTx.objectStore("tasks").delete(key);cleanTx.objectStore("locks").delete(key);
+  const staged=cleanTx.objectStore("staging").index("series").getAll(key);
+  staged.onsuccess=()=>{for(const row of staged.result||[])cleanTx.objectStore("staging").delete(row.id)};
+  await new Promise((resolve,reject)=>{cleanTx.oncomplete=resolve;cleanTx.onerror=cleanTx.onabort=()=>reject(cleanTx.error)});cleanBack.close();
+ }
 });
 test("backfill exposes only the independent historical lifecycle", () => {
  const system=createV10BackfillSystem({instruments:[],isHidden:()=>false});
