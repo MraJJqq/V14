@@ -215,7 +215,7 @@ function sameEmaSourceRows(actualRows,expectedRows,tf,now=Date.now()+GATE_SERVER
    return meta.newestClose===latest.c&&sameCandleSnapshot(meta.newestCandleSnapshot,latest);
   return true;
  }
-function hasEmaValueArrays(values,count){
+export function hasEmaValueArrays(values,count){
  return EMA_PERIODS.every(period=>Array.isArray(values?.[String(period)])&&values[String(period)].length===count);
 }
 export function emaCandlesForRender(rows,displayRows,hasLiveAggregate){return hasLiveAggregate?rows:displayRows}
