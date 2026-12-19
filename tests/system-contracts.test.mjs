@@ -520,7 +520,8 @@ test("card ticker updates share K-line lifecycle and REST is fallback-only", asy
   assert.match(fullHistoryCheck, /fetchRange\(contract,tf,historyFrom,expected,abort\.signal\)/);
   assert.match(fullHistoryCheck, /Persisted full-local-history verification failed/);
   assert.match(backfill, /fullHistoryAuditDue=forceFullHistoryAudit/);
-  assert.match(backfill, /fetchLatestRows\(contract,tf,abort\.signal,key\)/);\n  assert.doesNotMatch(backfill, /latestCoveragePresent/);
+  assert.match(backfill, /fetchLatestRows\(contract,tf,abort\.signal,key\)/);
+  assert.doesNotMatch(backfill, /latestCoveragePresent/);
   assert.match(backfill, /candleSourceWins\(row,localExpected\.find\(item=>item\.t===row\.t\)\)/);
   assert.match(backfill, /fullHistoryAuditDue=forceFullHistoryAudit;/);
   assert.doesNotMatch(backfill, /HISTORY_SOURCE_AUDIT_INTERVAL|Date\.now\(\)-meta\.fullHistoryGateVerifiedAt/);
