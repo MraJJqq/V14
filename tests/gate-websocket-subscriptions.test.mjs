@@ -28,7 +28,7 @@ class FakeWebSocket{
  message(value){this.onmessage?.({data:JSON.stringify(value)})}
  close(){this.readyState=3;this.onclose?.()}
 }
-function fakeTimers(){let next=1;return{setTimeout(){return next++},clearTimeout(){},setInterval(){return next++},clearInterval(){}}}
+function fakeTimers(){let next=1;const scheduled=[];return{scheduled,setTimeout(fn,delay){const id=next++;scheduled.push({id,fn,delay});return id},clearTimeout(){},setInterval(){return next++},clearInterval(){}}}
 test("shares the Gate WebSocket for all 55 K-line feeds and the 11 card tickers",()=>{
  FakeWebSocket.instances.length=0;const timers=fakeTimers(),updates=[];
  const instruments=Array.from({length:11},(_,index)=>({symbol:"S"+index,gateContract:"S"+index+"_USDT"}));
@@ -60,5 +60,22 @@ test("drops out-of-order Gate candle pushes per contract and timeframe",()=>{
  candle(10,100);candle(9,99);candle(11,100);candle(12,101);
  assert.deepEqual(updates.map(item=>item.close),["10","11","12"]);
  assert.deepEqual(updates.map(item=>item.pushTime),[100000,100000,101000]);
+ manager.destroy();
+});
+
+test("recycles the Gate WebSocket before the V13 23-hour connection limit",()=>{
+ FakeWebSocket.instances.length=0;const timers=fakeTimers(),states=[];
+ const manager=createGateWebSocketSubscriptions({
+  instruments:[{symbol:"BTC",gateContract:"BTC_USDT"}],
+  onState:state=>states.push(state.status),
+  WebSocketImpl:FakeWebSocket,setTimeoutImpl:timers.setTimeout,clearTimeoutImpl:timers.clearTimeout,
+  setIntervalImpl:timers.setInterval,clearIntervalImpl:timers.clearInterval
+ });
+ manager.start();const ws=FakeWebSocket.instances[0];ws.open();
+ const rotation=timers.scheduled.find(timer=>timer.delay===23*60*60*1000);
+ assert.ok(rotation,"Gate connection must schedule a planned recycle at 23 hours");
+ rotation.fn();
+ assert.equal(manager.state.connected,false);
+ assert.ok(states.includes("websocket-planned-reconnect"));
  manager.destroy();
 });
