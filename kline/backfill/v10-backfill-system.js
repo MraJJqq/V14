@@ -479,7 +479,8 @@ export function createV10BackfillSystem({instruments=[],onState=()=>{},onSeriesU
       try{localRows=await readAll(marketDB,ROWS,"series",task.key)}
       catch(error){localCacheReadFailed=true;emit({status:"backfill-series-cache-read-failed",symbol:task.symbol,contract:task.contract,timeframe:task.timeframe,key:task.key,error:String(error?.message||error)})}
      }
-     const completedHistoryVerified=localRows?
+     const completedHistoryVerified=reason==="resume"&&resumeWindow&&!resumeWindowHasGap&&metadataProofValid?
+      true:localRows?
       hasVerifiedCompletedHistory(prev,meta,task.key,task.timeframe,localRows):metadataProofValid;
      if(!localCacheReadFailed&&!(reason==="resume"&&resumeWindowHasGap)&&!explicitTargetRepair&&completedHistoryVerified){
       emit({status:"backfill-series-scan-skipped",symbol:task.symbol,contract:task.contract,timeframe:task.timeframe,key:task.key,reason:"completed-history-proof-valid"});
