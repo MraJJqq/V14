@@ -71,7 +71,7 @@ function startMarketSubscriptions(){
   onCandle:(contract,tf,rows,meta)=>{void controller.ingestRealtime(contract,tf,rows,meta).catch(error=>console.warn("[V14 Gate realtime]",error));},
   onTicker:(contract,row)=>{const quote=normalizeGateCardTicker(row),item=INSTRUMENTS.find(entry=>GATE_CONTRACTS[entry.symbol]===contract);if(quote&&item){cardTickerLastUpdate.set(contract,Date.now());window.updateQuotes?.([[item.index,quote.last,quote.open]]);}},
   onTickerStale:()=>void refreshCardQuotes(),
-  onResync:()=>{void controller.resyncLatest();void refreshCardQuotes();},
+  onResync:()=>{void controller.resyncLatest();void refreshCardQuotes()},
   isHidden:hidden,
   onState:state=>{if(state.status!=="websocket-update"&&state.status!=="websocket-ticker-update")console.info("[V14 Gate WS]",state);}
  });
