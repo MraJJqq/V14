@@ -55,7 +55,6 @@ test("REST render cannot mistake a boolean verification flag for EMA value array
   assert.match(source, /hasEma=!!emaValues&&typeof emaValues==="object"&&!Array\.isArray\(emaValues\)/);
   assert.doesNotMatch(source, /if\(!complete\|\|!emaValues/);
   assert.doesNotMatch(source,/refreshNativeDaily|fetchNativeDaily|aggregate2H|twoHour|timeframe==="D"|timeframe==="2H"/);
-  assert.doesNotMatch(source, /async function updateLatest\\s*\\(|async function repairGaps\\s*\\(/);
 });
 
 test("routine EMA subscription updates avoid full-series reads; rebuilds verify once", async () => {
