@@ -774,6 +774,15 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
    return rows;
   }finally{requestControllers.delete(controller)}
  }
+ function isActive(c,tf){return !stopped&&c===contract&&tf===timeframe}
+ function retainActiveRows(c,tf,rows){
+  const key=keyOf(c,tf);if(!isActive(c,tf)||loadedKey!==key)return merge(rows);
+  const existing=merge(candles),incoming=merge(rows),byTime=new Map(existing.map(row=>[row.t,row])),latestTime=existing.at(-1)?.t;
+  for(const row of incoming){const prior=byTime.get(row.t);if(!prior||row.t===latestTime&&candleSourceWins(row,prior))byTime.set(row.t,row)}
+  return [...byTime.values()].sort((a,b)=>a.t-b.t);
+ }
+ function render(rows,token=selection,tf=timeframe,emaValues=null,deferEma=false,preserveViewport=true){if(stopped||token!==selection||tf!==timeframe)return false;void deferEma;const w=frame?.contentWindow;if(!w)return false;const sourceRows=normalize(rows,tf),displayRows=normalize(sourceRows,tf),emaRows=emaCandlesForRender(sourceRows,displayRows,false),hasEma=!!emaValues&&typeof emaValues==="object"&&!Array.isArray(emaValues);if(hasEma){w.setCandles?.(displayRows,{preserveViewport});w.setVegasEmaCandles?.(emaRows,emaValues,false)}else{w.setVegasEmaCandles?.([],{ },false);w.setCandles?.(displayRows,{preserveViewport});w.setVegasEmaCandles?.(emaRows,null,false)}w.setHistoryStatus?.(symbol,displayRows.length,complete,complete?"ready":"loading","",tf);return true}
+ function current(token=selection){return !stopped&&token===selection}
  async function resyncLatest(){
   if(resyncPromise)return resyncPromise;
   if(!canWork())return false;
