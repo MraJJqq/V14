@@ -114,6 +114,6 @@ test("a failed or deferred EMA rollover cannot be mistaken for a same-candle no-
  const flush=source.match(/async function flushPendingWrites\(\)[\s\S]*?\n async function request/);
  assert.ok(flush);
  assert.match(flush[0],/sameCandleRealtimeWrite=realtimeWrite&&p\.rows\.length===1&&!!writeInfo&&!emaNeedsRepair\.has\(key\)/);
- assert.match(flush[0],/if\(!sameCandleRealtimeWrite\)\{if\(emaResult\.updated===true&&!emaResult\.deferred\)emaNeedsRepair\.delete\(key\);else emaNeedsRepair\.add\(key\)\}/);
+ assert.match(flush[0],/if\(!sameCandleRealtimeWrite\)\{if\(emaResult\.updated===true&&!emaResult\.deferred\)emaNeedsRepair\.delete\(key\);else if\(emaResult\.status==="failed"\)emaNeedsRepair\.add\(key\)\}/);
  assert.match(flush[0],/failedKeys\.push\(key\);emaNeedsRepair\.add\(key\)/);
 });
