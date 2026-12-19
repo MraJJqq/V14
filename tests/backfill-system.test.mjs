@@ -122,7 +122,7 @@ async function seed(){
  const boundaryProof={version:2,seriesKey:oneHourKey,timeframe:"1H",oldestTimestamp:oldestHour,method:"gate-api-empty-multi-window-confirmed",firstVerifiedAt:now-60000,verifiedAt:now,confirmationRounds:2,probeWindows:[{from:probeFrom,to:oldestHour-1},{from:probe2From,to:probe2To}],emptyWindows:2};
  tx.objectStore("seriesMeta").put({id:oneHourKey,historyBoundaryReached:true,historyBoundaryStatus:boundaryProof.method,historyBoundaryProof:boundaryProof,historyComplete:true,latestGapStatus:"clear",candleCount:hourlyRows.length,oldestTimestamp:oldestHour,newestTimestamp:hourlyRows.at(-1)[0],cacheMode:"indexeddb"});
  tx.objectStore("candleRows").put({id:key+"|"+t,series:key,t,o:776,h:779,l:775,c:777,v:1});
- tx.objectStore("candleRows").put({id:partial2HKey+"| tx.objectStore("emaRows").put({id:"sentinel",series:"sentinel",t:1,e12:777});
+ tx.objectStore("emaRows").put({id:"sentinel",series:"sentinel",t:1,e12:777});
  await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(tx.error)});
  db.close();return {key,t};
 }
