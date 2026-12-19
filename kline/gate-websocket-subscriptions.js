@@ -27,11 +27,12 @@ export function createGateWebSocketSubscriptions({
  const plan=buildGateSubscriptionPlan(instruments),byKey=new Map(plan.map(item=>[item.interval+"|"+item.contract,item]));
  const tickerContracts=[...new Set(plan.map(item=>item.contract))],tickerContractSet=new Set(tickerContracts);
  let socket=null,started=false,destroyed=false,attempt=0,nextId=1,lastPongAt=0,connectedAt=0;
- let reconnectTimer=0,pingTimer=0,watchdogTimer=0,ackTimer=0,sendTimer=0,tickerWatchTimer=0,tickerAckTimer=0,tickerRetryBatchTimer=0;
+ let reconnectTimer=0,rotationTimer=0,pingTimer=0,watchdogTimer=0,ackTimer=0,sendTimer=0,tickerWatchTimer=0,tickerAckTimer=0,tickerRetryBatchTimer=0;
  let pendingAcks=new Map(),acknowledged=0,connectionGeneration=0,hasReachedReady=false,tickerAcknowledged=false,tickerSubscribeId=0;
  const lastPush=new Map(),tickerLastSeen=new Map(),tickerStaleReported=new Set(),tickerRetryAt=new Map(),tickerRetryTimers=new Map();
  function clearTimers(){
   if(reconnectTimer)clearTimeoutImpl(reconnectTimer);
+  if(rotationTimer)clearTimeoutImpl(rotationTimer);
   if(ackTimer)clearTimeoutImpl(ackTimer);
   if(sendTimer)clearTimeoutImpl(sendTimer);
   if(tickerAckTimer)clearTimeoutImpl(tickerAckTimer);
@@ -41,7 +42,7 @@ export function createGateWebSocketSubscriptions({
   if(tickerWatchTimer)clearIntervalImpl(tickerWatchTimer);
   for(const timer of tickerRetryTimers.values())clearTimeoutImpl(timer);
   tickerRetryTimers.clear();
-  reconnectTimer=ackTimer=sendTimer=tickerAckTimer=tickerRetryBatchTimer=pingTimer=watchdogTimer=tickerWatchTimer=0;
+  reconnectTimer=rotationTimer=ackTimer=sendTimer=tickerAckTimer=tickerRetryBatchTimer=pingTimer=watchdogTimer=tickerWatchTimer=0;
  }
  function send(message){
   if(socket?.readyState!==WebSocketImpl.OPEN)return false;
@@ -112,6 +113,7 @@ export function createGateWebSocketSubscriptions({
    if(socket!==ws||!started)return;
    connectedAt=Date.now();lastPongAt=connectedAt;pendingAcks.clear();acknowledged=0;tickerAcknowledged=false;
    tickerLastSeen.clear();tickerStaleReported.clear();tickerRetryAt.clear();
+   rotationTimer=setTimeoutImpl(()=>{rotationTimer=0;if(socket===ws&&started){onState({status:"websocket-planned-reconnect"});try{ws.close()}catch(_){}}},23*60*60*1000);
    for(const contract of tickerContracts)tickerLastSeen.set(contract,connectedAt);
    tickerSubscribeId=nextId++;
    send({id:tickerSubscribeId,time:Math.floor(Date.now()/1000),channel:TICKER_CHANNEL,event:"subscribe",payload:tickerContracts});

@@ -90,6 +90,10 @@ export async function fetchTargetedCandle(contract,tf,timestamp,signal,seriesKey
  const from=Math.max(0,timestamp-2*step),to=timestamp+3*step-1;
  return (await requestRangePage(contract,tf,from,to,signal,seriesKey)).filter(row=>row.t===timestamp);
 }
+export function shouldSkipCompletedSeries({reason="",localCacheReadFailed=false,explicitTargetRepair=false,completedHistoryVerified=false}={}){
+ return !localCacheReadFailed&&!explicitTargetRepair&&completedHistoryVerified&&reason!=="open"&&reason!=="resume"&&reason!=="reconnect";
+}
+
 export function shouldRunFullHistoryAudit({forceSourceAudit=false,invalidRowCount=0,rowKeyMismatch=false,metadataBoundsMismatch=false,metadataCountMismatch=false,internalGapCount=0}={}){
  return forceSourceAudit===true||Number(invalidRowCount)>0||rowKeyMismatch===true||metadataBoundsMismatch===true||(metadataCountMismatch===true&&Number(internalGapCount)<=0);
 }
@@ -458,7 +462,7 @@ export function createV10BackfillSystem({instruments=[],onState=()=>{},onSeriesU
     for(const task of plan){
      if(targetKey&&task.key!==targetKey)continue;
      const prev=old.get(task.key);
-     const retryGateBypass=reason==="integrity-mismatch"||reason==="manual-refresh"||reason==="resume"||reason==="open";
+     const retryGateBypass=reason==="integrity-mismatch"||reason==="manual-refresh"||reason==="resume"||reason==="open"||reason==="reconnect";
      if(!retryGateBypass&&(prev?.status==="failed"||prev?.status==="pending")&&Number.isFinite(prev?.nextRetryAt)&&prev.nextRetryAt>Date.now()){
       emit({status:"backfill-series-retry-deferred",symbol:task.symbol,contract:task.contract,timeframe:task.timeframe,key:task.key,nextRetryAt:prev.nextRetryAt});
       continue;
@@ -479,7 +483,7 @@ export function createV10BackfillSystem({instruments=[],onState=()=>{},onSeriesU
      }
      const completedHistoryVerified=localRows?
       hasVerifiedCompletedHistory(prev,meta,task.key,task.timeframe,localRows):false;
-     if(!localCacheReadFailed&&!explicitTargetRepair&&completedHistoryVerified){
+     if(shouldSkipCompletedSeries({reason,localCacheReadFailed,explicitTargetRepair,completedHistoryVerified})){
       emit({status:"backfill-series-scan-skipped",symbol:task.symbol,contract:task.contract,timeframe:task.timeframe,key:task.key,reason:"full-local-cache-integrity-verified"});
       continue;
      }
@@ -588,7 +592,7 @@ selectedPlan.push(task);
  function requestRepair(reason="scheduled",targetKey=null){
   if(!canSchedule())return runPromise;
   if(running){
-   if(reason==="integrity-mismatch"||reason==="manual-refresh"){
+   if(reason==="integrity-mismatch"||reason==="manual-refresh"||reason==="reconnect"){
     const priority=value=>value==="integrity-mismatch"?2:1;
     if(!rerunRequested){rerunRequested=true;rerunReason=reason}
     else if(priority(reason)>priority(rerunReason))rerunReason=reason;

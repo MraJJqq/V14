@@ -2,10 +2,28 @@ import test from "node:test";
 import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import "fake-indexeddb/auto";
-import { createV10BackfillSystem, fetchRange, hasVerifiedCompletedHistory, isVerifiedHistoryBoundary, repairSparseRangeGaps, shouldRunFullHistoryAudit } from "../kline/backfill/v10-backfill-system.js";
+import { createV10BackfillSystem, fetchRange, hasVerifiedCompletedHistory, isVerifiedHistoryBoundary, repairSparseRangeGaps, shouldRunFullHistoryAudit, shouldSkipCompletedSeries } from "../kline/backfill/v10-backfill-system.js";
 import { createKlineMaintenanceCoordinator } from "../kline/maintenance-coordinator.js";
-import { createGateKlineController, expectedLatestCandleTimestamp } from "../kline/gate-kline-controller.js";
+import { createGateKlineController, expectedLatestCandleTimestamp, hasEmaValueArrays } from "../kline/gate-kline-controller.js";
 
+
+test("completed series are refreshed on open and resume instead of being skipped",()=>{
+ const verified={completedHistoryVerified:true};
+ assert.equal(shouldSkipCompletedSeries({...verified,reason:"scheduled"}),true);
+ assert.equal(shouldSkipCompletedSeries({...verified,reason:"open"}),false);
+ assert.equal(shouldSkipCompletedSeries({...verified,reason:"resume"}),false);
+ assert.equal(shouldSkipCompletedSeries({...verified,reason:"reconnect"}),false);
+ assert.equal(shouldSkipCompletedSeries({...verified,reason:"scheduled",localCacheReadFailed:true}),false);
+ assert.equal(shouldSkipCompletedSeries({...verified,reason:"scheduled",explicitTargetRepair:true}),false);
+});
+
+test("series-level EMA snapshots require every configured period and exact candle alignment",()=>{
+ const periods=[12,36,43,144,169,576,676],values=Object.fromEntries(periods.map(period=>[String(period),[1,2,3]]));
+ assert.equal(hasEmaValueArrays(values,3),true);
+ assert.equal(hasEmaValueArrays({...values,"676":[1,2]},3),false);
+ const missing={...values};delete missing["144"];
+ assert.equal(hasEmaValueArrays(missing,3),false);
+});
 
 test("historical completion requires a series-bound proof anchored to the actual oldest candle", () => {
  const key="gate-usdt:SIM_USDT:4H",tf="4H",oldest=14400;
@@ -325,11 +343,11 @@ test("independent backfill repairs incomplete periods, preserves valid rows, and
   const restartEventOffset=events.length;
   await system.start("open");
   assert.equal((await readOne("seriesMeta",seeded.key)).fullHistoryGateVerifiedAt,firstFullHistoryAuditAt,"routine startup must not repeat the explicit full-history audit");
-  assert.equal(latestRequests,latestRequestsBeforeRestart,"backfill must not refetch latest OHLCV when the full local cache already contains the expected latest candle");
+  assert.equal(latestRequests-latestRequestsBeforeRestart,5,"startup must refresh the latest tail for all five completed timeframe series");
   const restartSkipped=new Set(events.slice(restartEventOffset).filter(x=>x.status==="backfill-series-scan-skipped").map(x=>x.timeframe));
-  assert.equal(restartSkipped.size,5,"startup must trust verified shared-cache history and skip all five complete series");
+  assert.equal(restartSkipped.size,0,"startup must not skip completed series before refreshing their latest tail");
   const restartScanned=new Set(events.slice(restartEventOffset).filter(x=>x.status==="backfill-series-completed"||(x.status==="backfill-series-failed"&&x.retryPending===true)).map(x=>x.timeframe));
-  assert.equal(restartScanned.size,0,"a stale metadata update time alone must not trigger another Gate history scan");
+  assert.equal(restartScanned.size,5,"startup must refresh all five latest tails without repeating their full-history source audits");
   const delayedCleanup=updated.slice(callbacksAfterFirstRun);
   assert.equal(verifyCalls-verifyCallsBeforeRestart,0,"unchanged K-line rows must not trigger redundant EMA handoffs after a fresh full-history Gate scan");
   const callbacksAfterRestart=updated.length,verifyCallsAfterRestart=verifyCalls;
@@ -339,9 +357,9 @@ test("independent backfill repairs incomplete periods, preserves valid rows, and
   system.suspend();
   await system.resume();
   const resumedSkips=new Set(events.slice(resumeEventOffset).filter(event=>event.status==="backfill-series-scan-skipped").map(event=>event.timeframe));
-  assert.equal(resumedSkips.size,5,"page resume must preserve completed series without rebuilding their history tasks");
+  assert.equal(resumedSkips.size,0,"page resume must refresh completed series rather than skip their latest tails");
   const resumedScanned=new Set(events.slice(resumeEventOffset).filter(event=>event.status==="backfill-series-completed"||(event.status==="backfill-series-failed"&&event.retryPending===true)).map(event=>event.timeframe));
-  assert.equal(resumedScanned.size,0,"page resume must not restart completed history scans");
+  assert.equal(resumedScanned.size,5,"page resume must refresh all five latest tails without repeating completed history scans");
   assert.equal((await readOne("seriesMeta",seeded.key)).fullHistoryGateVerifiedAt,firstFullHistoryAuditAt,"routine resume must not repeat the explicit full-history audit");
   await system.start();
   assert.equal((await readOne("seriesMeta",seeded.key)).fullHistoryGateVerifiedAt,firstFullHistoryAuditAt,"routine retries must not repeat the explicit full-history audit");
@@ -675,6 +693,26 @@ test("maintenance resumes live K-line independently of a pending backfill cycle"
  coordinator.destroy();
 });
  
+test("V14 resumes WebSocket subscriptions before asynchronous history maintenance",async()=>{
+ const runtime=await readFile(new URL("../modules/v14-runtime.js",import.meta.url),"utf8");
+ const start=runtime.indexOf("async function resumeRuntime()");
+ const end=runtime.indexOf("\nfunction teardown()",start);
+ assert.ok(start>=0&&end>start,"V14 resume lifecycle must exist");
+ const resume=runtime.slice(start,end);
+ assert.ok(resume.indexOf("subscriptionManager?.resume()")<resume.indexOf("maintenance?.resume()"),"live subscriptions must resume before background backfill");
+ assert.doesNotMatch(resume,/await maintenance\?\.resume\(\)/,"resubscription must not wait for the full backfill cycle");
+});
+
+test("maintenance forwards websocket reconnect into a targeted backfill repair",async()=>{
+ const calls=[];
+ const controller={resume:async()=>true,suspend(){},destroy(){}};
+ const backfill={requestRepair:async(...args)=>{calls.push(args);return {failed:0}},resume:async()=>({failed:0}),suspend(){},destroy(){}};
+ const coordinator=createKlineMaintenanceCoordinator({controller,backfill,isHidden:()=>false});
+ await coordinator.run("reconnect","gate-usdt:SIM_USDT:1H");
+ assert.deepEqual(calls,[["reconnect","gate-usdt:SIM_USDT:1H"]]);
+ coordinator.destroy();
+});
+
 test("live controller resume errors are surfaced without cancelling backfill",async()=>{
  let backfillCalled=false;
  const expectedError=new Error("live resume failed");
@@ -693,4 +731,6 @@ test("Gate backfill starts with the active symbol and timeframe like the V13 con
  assert.match(source,/getActiveSelection=\(\)=>\(\{\}\)/);
  assert.match(source,/const active=getActiveSelection\(\)\|\|\{\},plan=buildPatrolPlan\(instruments,active\.symbol\|\|"",active\.timeframe\|\|"4H"\)/);
  assert.match(runtime,/getActiveSelection:\(\)=>controller\?\.state\|\|\{\}/);
+ assert.match(runtime,/async function selectKlineSeries\(symbol,contract,tf\).*maintenance\.run\("reconnect","gate-usdt:"\+contract\+":"\+tf\)/);
+ assert.match(runtime,/onResync:\(\)=>\{void maintenance\.run\("reconnect"\)/);
 });

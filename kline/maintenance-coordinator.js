@@ -6,7 +6,7 @@ export function createKlineMaintenanceCoordinator({controller,backfill,isHidden=
   let lifecycleEpoch=0;
 
   const canRun=()=>!destroyed&&!suspended&&!isHidden();
-  const priority=reason=>reason==="integrity-mismatch"?2:reason==="manual-refresh"?1:0;
+  const priority=reason=>reason==="integrity-mismatch"?2:(reason==="manual-refresh"||reason==="reconnect")?1:0;
   function clearPending(){pendingRun=false;pendingReason="scheduled";pendingFullScan=false;pendingTargetKeys.clear()}
   function queuePending(reason,targetKey){
     pendingRun=true;
@@ -27,7 +27,7 @@ export function createKlineMaintenanceCoordinator({controller,backfill,isHidden=
   async function executeCycle(reason,resuming=false,epoch=lifecycleEpoch,targetKey=null) {
     if(!canRun()||epoch!==lifecycleEpoch)return {skipped:true,reason:"not-active"};
 
-    const backfillDue=resuming||reason==="open"||reason==="integrity-mismatch"||reason==="manual-refresh";
+    const backfillDue=resuming||reason==="open"||reason==="integrity-mismatch"||reason==="manual-refresh"||reason==="reconnect";
     if(!backfillDue)return {skipped:true,reason:"no-backfill-trigger"};
 
     const result=await Promise.resolve().then(()=>
@@ -56,7 +56,7 @@ export function createKlineMaintenanceCoordinator({controller,backfill,isHidden=
 
   function run(reason="scheduled",targetKey=null) {
     if(!canRun())return Promise.resolve({skipped:true,reason:"not-active"});
-    if(reason!=="open"&&reason!=="integrity-mismatch"&&reason!=="manual-refresh")return Promise.resolve({skipped:true,reason:"no-backfill-trigger"});
+    if(reason!=="open"&&reason!=="integrity-mismatch"&&reason!=="manual-refresh"&&reason!=="reconnect")return Promise.resolve({skipped:true,reason:"no-backfill-trigger"});
     if(cyclePromise){
       queuePending(reason,targetKey);
       return cyclePromise;
