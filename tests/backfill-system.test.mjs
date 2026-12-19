@@ -2,12 +2,12 @@ import test from "node:test";
 import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import "fake-indexeddb/auto";
-import { createV10BackfillSystem, fetchRange, hasVerifiedCompletedHistory, isVerifiedHistoryBoundary, repairSparseRangeGaps, shouldRunFullHistoryAudit } from "../kline/backfill/v10-backfill-system.js";
+import { createV10BackfillSystem, fetchRange, hasVerifiedCompletedHistory, isVerifiedHistoryBoundary, repairSparseRangeGaps, shouldRunFullHistoryAudit, shouldSkipCompletedSeries } from "../kline/backfill/v10-backfill-system.js";
 import { createKlineMaintenanceCoordinator } from "../kline/maintenance-coordinator.js";
 import { createGateKlineController, expectedLatestCandleTimestamp } from "../kline/gate-kline-controller.js";
 
 
-test("historical completion requires a series-bound proof anchored to the actual oldest candle", () => {
+test("completed series are refreshed on open and resume instead of being skipped",()=>{\n const verified={completedHistoryVerified:true};\n assert.equal(shouldSkipCompletedSeries({...verified,reason:"scheduled"}),true);\n assert.equal(shouldSkipCompletedSeries({...verified,reason:"open"}),false);\n assert.equal(shouldSkipCompletedSeries({...verified,reason:"resume"}),false);\n assert.equal(shouldSkipCompletedSeries({...verified,reason:"scheduled",localCacheReadFailed:true}),false);\n assert.equal(shouldSkipCompletedSeries({...verified,reason:"scheduled",explicitTargetRepair:true}),false);\n});\n\ntest("historical completion requires a series-bound proof anchored to the actual oldest candle", () => {
  const key="gate-usdt:SIM_USDT:4H",tf="4H",oldest=14400;
  const firstVerifiedAt=Date.now()-60000,proof={version:2,seriesKey:key,timeframe:tf,oldestTimestamp:oldest,method:"gate-api-empty-multi-window-confirmed",firstVerifiedAt,verifiedAt:Date.now(),confirmationRounds:2,probeWindows:[{from:14200,to:14399},{from:14000,to:14199}],emptyWindows:2};
  const meta={historyBoundaryReached:true,historyBoundaryStatus:proof.method,historyBoundaryProof:proof};
