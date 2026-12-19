@@ -8,6 +8,12 @@ test("V14 runtime is the V13 UI lifecycle template with Gate adapters",async()=>
  for(const token of ["createV9KlineView","mountV9DrawingTools","createGateKlineController","createGateWebSocketSubscriptions","controller.repairUniverse","pendingRealtime","userRotationPaused=true"])assert.ok(runtime.includes(token),token);
  assert.doesNotMatch(runtime,/Bitget|createBitget|api\.bitget\.com|createV10BackfillSystem|createKlineMaintenanceCoordinator/);
 });
+test("timeframe transition loads target candles during the V13 fade-out window",async()=>{
+ const runtime=await read("modules/v14-runtime.js");
+ assert.match(runtime,/selectionStarted=Date\.now\(\)/);
+ assert.match(runtime,/fadeRemaining=Math\.max\(0,1500-\(Date\.now\(\)-selectionStarted\)\)/);
+ assert.ok(runtime.indexOf("await controller.select(item.symbol,GATE_CONTRACTS[item.symbol],timeframe)")<runtime.indexOf("fadeRemaining=Math.max(0,1500-(Date.now()-selectionStarted))"));
+});
 test("only five native Gate periods are selectable",async()=>{
  const runtime=await read("modules/v14-runtime.js"),wheel=await read("modules/timeframe-switch/index.html"),logo=await read("modules/logo/logo.js");
  assert.match(runtime,/TIMEFRAMES=\["15m","30m","1H","4H","8H"\]/);
