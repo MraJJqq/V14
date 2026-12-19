@@ -1,41 +1,10 @@
-# VEGAS V14
+# VEGAS V14 · Gate
 
-独立重建的Vegas V14 Gate行情网页。源码与素材基线来自 [MraJJqq/Media](https://github.com/MraJJqq/Media)。
+V14 is rebuilt on the V13 presentation and interaction baseline. The market-data adapter is Gate USDT perpetual futures.
 
-## 五层最终架构
+- Instruments: BTC, HYPE, XAU, CL, SKHYNIX, MU, OPENAI, MSFT, GOOGL, SPCX, NVDA.
+- Native Gate candle periods: 15m, 30m, 1H, 4H, 8H.
+- UI baseline: V13 K-line view, EMA overlay, drawing tools, logo, rolling cards and timeframe wheel.
+- Market pipeline: Gate REST history/latest + Gate WebSocket candles/tickers + IndexedDB cache + backfill and maintenance recovery.
 
-1. **数据层**：Gate 实时订阅 + 独立历史补齐。
-2. **缓存层**：统一 K 线缓存 + EMA 独立缓存。
-3. **显示层**：K 线、EMA 独立读取、独立显示，互不等待。
-4. **维护层**：必要的后台缺口修复和生命周期管理。
-5. **交互层**：保留轮播、手势、周期切换、绘图和动画。
-
-## 保留的界面系统
-
-- Logo、背景、11 张行情卡片。
-- K 线与 EMA 独立绘制层。
-- 周期选择与视窗拖动、缩放、最新端定位和状态恢复。
-- 全屏动态适配、PWA 和 Service Worker。
-
-全屏适配、Gate访问、IndexedDB、生命周期和页面协调属于各层共享的基础设施，不另建平行数据链。
-
-## 数据约束
-
-- Gate USDT永续，11个品种，五个周期：15m、30m、1H、4H、8H。
-- 15m、30m、1H、4H、8H全部使用Gate原生WebSocket实时订阅。
-- 历史分页获取交易所实际可提供的全部历史；单次REST请求最多2,000根，不设置总根数或年限上限。
-- EMA参数：12、36、43、144、169、576、676。
-- K线和EMA独立读取、独立绘制，共享时间索引与视窗坐标。
-- 缓存优先；验证、重算、历史补齐均在后台，不阻塞前台显示。
-- 不补造数据、不插值、不平移时间戳。
-- IndexedDB不可用时不误报历史完成。
-
-## 运行架构
-
-唯一K线数据输入为实时订阅和独立历史补齐，两者写入统一K线缓存。EMA由缓存K线独立计算并写入EMA缓存。禁止额外K线定时巡检、第二套历史队列和重复REST轮询。
-
-具体触发规则、数据流和验收标准见 [OPERATING-FLOWS.md](./OPERATING-FLOWS.md)。
-
-## 验证与部署
-
-CI运行现有Node测试和静态资源校验；GitHub Pages仅从main分支部署。
+Run validation with `npm test`.

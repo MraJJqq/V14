@@ -3,7 +3,7 @@
  * Release metadata is always fetched from the network. App data and UI state
  * are not touched by this updater.
  */
-const BUILD_RELEASE = "v14-20261219-03";
+const BUILD_RELEASE = "v14-gate-rebuild-20261219-01";
 const BASE_URL = new URL("./", import.meta.url);
 const RELOAD_KEY = "vegas-v14-update-reload:";
 let checking = false;
@@ -14,7 +14,7 @@ let reloading = false;
 function tryReloadWhenIdle() {
   if (!pendingRelease || reloading || document.visibilityState === "hidden") return;
   let state = null;
-  try { state = window.V10Kline?.maintenanceState || null; } catch (_) {}
+  try { state = window.V14Kline?.maintenanceState || null; } catch (_) {}
   // Unknown state is not permission to reload: wait until the runtime publishes it.
   if (!state || state.known !== true) return;
   if (state.backfillRunning || state.backfillRetryPending || state.maintenanceRunning ||

@@ -5,7 +5,7 @@ import "fake-indexeddb/auto";
 
 const { buildPatrolPlan, createGateKlineController, emaCandlesForRender, expectedLatestCandleTimestamp, findCandleGaps, findRealtimeCandleGaps, findMissingRangeTimestamps, isValidCandle, GATE_REQUEST_TIMEOUT_MS, hasLatestCoverage, historyRetryDelay, mergePendingWriteRows, mergeCandleRows, candleSourceWins, isHistoryCacheConsistent, areCandleSeriesEqual, isHistorySnapshotVerified, inspectCandleCacheIntegrity } = await import("../kline/gate-kline-controller.js");
 const { websocketReconnectDelay } = await import("../kline/gate-websocket-subscriptions.js");
-const { sameEmaCandleSeries } = await import("../kline/v10-vegas-ema.js");
+const { sameEmaCandleSeries } = await import("../kline/v9-vegas-ema.js");
 const hour = 3600;
 const candle = (t, close = 100) => ({ t, o: close, h: close + 2, l: close - 2, c: close + 1, v: 1 });
 const utc = value => Math.floor(Date.parse(value) / 1000);
@@ -903,7 +903,7 @@ test("realtime K-line and closed-candle EMA update immediately without waiting f
   "missing EMA data must clear the previous overlay before the new K-line rows are submitted");
 });
 test("same-series EMA overlay retains its last good values by timestamp during background revalidation", async () => {
- const overlay=await readFile(new URL("../kline/v10-vegas-ema.js",import.meta.url),"utf8");
+ const overlay=await readFile(new URL("../kline/v9-vegas-ema.js",import.meta.url),"utf8");
  const controller=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
  assert.ok(overlay.includes("preserveExisting&&candles.length"),
   "same-series cache refresh must retain the previous EMA overlay");
@@ -928,7 +928,7 @@ test("same-series EMA overlay retains its last good values by timestamp during b
 
 test("websocket reconnect calibrates latest data and routes detected gaps to targeted repair", async () => {
   const controller = await readFile(new URL("../kline/gate-kline-controller.js", import.meta.url), "utf8");
-  const runtime = await readFile(new URL("../modules/v10-runtime.js", import.meta.url), "utf8");
+  const runtime = await readFile(new URL("../modules/v14-runtime.js", import.meta.url), "utf8");
   const subscriptions = await readFile(new URL("../kline/gate-websocket-subscriptions.js", import.meta.url), "utf8");
   assert.match(controller, /async function resyncLatest\(\)/);
   assert.match(controller, /interval=\"\+interval\+\"&limit=3/);
