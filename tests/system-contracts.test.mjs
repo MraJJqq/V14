@@ -280,9 +280,9 @@ test("WebSocket reconnect restores subscriptions without triggering historical b
   const manager=await source("kline/gate-websocket-subscriptions.js"),runtime=await source("modules/v10-runtime.js");
   assert.match(manager,/websocket-subscriptions-ready/);
   assert.match(manager,/const reconnected=hasReachedReady;hasReachedReady=true/);
-  assert.match(manager,/if\(reconnected\)\{try\{onResync\(\{reconnected:true,subscriptions:plan\.length\}\)/);
+  assert.match(manager,/if\(reconnected\)\{try\{onResync\(\{reconnected:true,subscriptions:plan\.length,tickerSubscriptions:tickerContracts\.length\}\)/);
   assert.match(manager,/websocket-reconnect-scheduled/);
-  assert.match(runtime,/onResync:\(\)=>\{void controller\.resyncLatest\(\)\}/, "reconnect must trigger latest-only calibration");
+  assert.match(runtime,/onResync:\(\)=>\{void controller\.resyncLatest\(\);void refreshCardQuotes\(\)\}/, "reconnect must trigger latest-only calibration and quote fallback");
   assert.doesNotMatch(runtime,/onResync:[^\n]*refreshAll\(null,\{force:true\}\)/);
 });
 
