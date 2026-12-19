@@ -34,7 +34,8 @@ test("V14 entry point loads Gate runtime and V13-compatible visual modules",asyn
 test("logo countdown recognizes all five Gate-native periods, including UTC-aligned 8H",async()=>{
  const logo=await read("modules/logo/logo.js");
  assert.match(logo,/"8H":28800000/);
- assert.doesNotMatch(logo,/"D":86400000/);
+ assert.doesNotMatch(logo,/"D":86400000|TIMEFRAME_MS\.D/);
+ assert.match(logo,/const nextClose=\(Math\.floor\(now\/intervalMs\)\+1\)\*intervalMs/);
 });
 
 test("V14 keeps viewport and drawing persistence isolated from V13",async()=>{
