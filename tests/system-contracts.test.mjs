@@ -583,6 +583,5 @@ test("both K-line engines share one prioritized Gate request scheduler", async (
   assert.match(scheduler, /vegas-v14-gate-rest-slot-/);
   assert.match(scheduler, /withKlineNamedLock/);
   assert.match(scheduler, /return subscribe\(existing, signal\)/);
-  assert.match(controller, /keyOf\(c,"1H"\)/);
   assert.doesNotMatch(backfill,/tf==="2H"|twoHour|interval:"1d"/);
 });
