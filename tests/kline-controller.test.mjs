@@ -914,8 +914,12 @@ test("same-series EMA overlay retains its last good values by timestamp during b
  assert.ok(render,"controller render function must exist");
  assert.match(render[0],/setVegasEmaCandles\?\.\(\[\],\{\s*\},false\);w\.setCandles/,
   "an unpaired K-line repaint must clear stale EMA values before painting the new rows");
- assert.doesNotMatch(render[0],/preserveExisting/,
-  "the controller must not carry forward EMA values from a different candle snapshot");
+ assert.match(render[0],/preserveEma&&sameSeries/,
+  "EMA preservation is restricted to the same selected series");
+ assert.match(controller,/sameEmaSourceRows\(previousCandles,candles,timeframe\)/,
+  "persisted updates preserve EMA only when closed-candle inputs remain identical");
+ assert.match(controller,/sameEmaSourceRows\(previousCandles,candles,tf\)/,
+  "backfill handoff preserves EMA only when closed-candle inputs remain identical");
 });
 
 
