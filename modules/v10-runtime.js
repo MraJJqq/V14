@@ -17,7 +17,7 @@ const isRuntimeHidden=()=>pageLifecycle?pageLifecycle.isSuspended():document.hid
 const app=document.getElementById("app"),rollingFrame=document.getElementById("rolling-cards-frame");
 const logoFrame=document.getElementById("logo-frame"),timeframeFrame=document.getElementById("timeframe-frame");
 const klineHost=document.getElementById("kline-host"),STORAGE="vegas-v14-selected-timeframe",RANDOM_START="vegas-v14-last-random-start";
-let timeframe="4H",destroyed=false,logoIndex=0,rotationTimer=null,transitionTimer=null,interactionResumeTimer=null,userRotationPaused=false;
+let timeframe="4H",destroyed=false,logoIndex=0,rotationTimer=null,transitionTimer=null,interactionResumeTimer=null,userRotationPaused=true;
 let transitionActive=false,activeTarget=null,queuedTarget=null,transitionRun=0;
 let quoteBusy=false,quoteAbort=null;
 const cardTickerLastUpdate=new Map();
