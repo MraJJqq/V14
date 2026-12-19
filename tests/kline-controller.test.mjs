@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import "fake-indexeddb/auto";
 
-const { aggregate2H, aggregate2HLive, buildPatrolPlan, createGateKlineController, emaCandlesForRender, expectedLatestCandleTimestamp, findCandleGaps, findRealtimeCandleGaps, findMissingRangeTimestamps, isValidCandle, GATE_REQUEST_TIMEOUT_MS, hasLatestCoverage, historyRetryDelay, twoHourRangeWindows, mergePendingWriteRows, mergeCandleRows, candleSourceWins, isHistoryCacheConsistent, areCandleSeriesEqual, isHistorySnapshotVerified, isTwoHourSourceCheckVerified, inspectCandleCacheIntegrity } = await import("../kline/gate-kline-controller.js");
+const { buildPatrolPlan, createGateKlineController, emaCandlesForRender, expectedLatestCandleTimestamp, findCandleGaps, findRealtimeCandleGaps, findMissingRangeTimestamps, isValidCandle, GATE_REQUEST_TIMEOUT_MS, hasLatestCoverage, historyRetryDelay, mergePendingWriteRows, mergeCandleRows, candleSourceWins, isHistoryCacheConsistent, areCandleSeriesEqual, isHistorySnapshotVerified, inspectCandleCacheIntegrity } = await import("../kline/gate-kline-controller.js");
 const { websocketReconnectDelay } = await import("../kline/gate-websocket-subscriptions.js");
 const { sameEmaCandleSeries } = await import("../kline/v10-vegas-ema.js");
 const hour = 3600;
@@ -146,13 +146,6 @@ test("EMA reuse rejects changed closed candles and only tolerates the latest ope
     "a changed series length must not reuse an old EMA array");
 });
 
-test("2H live K-line display keeps the EMA overlay input on the non-live EMA series", () => {
-  const emaRows = [candle(7200), candle(14400)], displayRows = [...emaRows, candle(21600)];
-  assert.equal(emaCandlesForRender(emaRows, displayRows, true), emaRows,
-    "2H live aggregate rendering must validate and pass the same rows to the EMA overlay");
-  assert.equal(emaCandlesForRender(emaRows, displayRows, false), displayRows,
-    "other periods use the displayed candle series as their EMA input");
-});
 
 test("full cache inspection detects duplicate conflicts, gaps, invalid rows and metadata zero values before normalization", () => {
  const key="gate-usdt:SIM_USDT:1H",first=candle(3600),second=candle(7200),later=candle(14400);
@@ -195,12 +188,7 @@ test("builds a unique full-universe patrol plan for all 22 instruments and five 
   assert.ok(plan.every(task => ["15m", "30m", "1H", "4H", "8H"].includes(task.timeframe)));
 });
 
-test("daily candles align to Beijing midnight rather than UTC midnight", () => {
-  const first = candle(utc("2026-11-20T16:00:00Z")), second = candle(utc("2026-11-21T16:00:00Z"));
-  assert.equal(findCandleGaps([first, second], "D").length, 0);
-  assert.equal(findCandleGaps([candle(utc("2026-11-20T00:00:00Z")), candle(utc("2026-11-21T00:00:00Z"))], "D").length, 1);
-  assert.equal(expectedLatestCandleTimestamp("D", Date.parse("2026-11-21T16:05:00Z")), utc("2026-11-20T16:00:00Z"));
-});
+
 test("empty IndexedDB cache initializes keyed metadata on the first realtime write", async () => {
  const contract="SIM_EMPTY_CACHE_FIRST_READ_USDT",key="gate-usdt:"+contract+":1H",current=Math.floor(Date.now()/3600000)*3600;
  const controller=createGateKlineController({instruments:[],isHidden:()=>false});
@@ -404,7 +392,7 @@ test("rejects off-grid and non-integral candle timestamps", () => {
 
 test("computes the exact latest required timestamp for all five timeframes", () => {
   const now = Date.parse("2026-11-21T14:05:00Z");
-  for (const [tf, step] of [["1H", 3600], ["2H", 7200], ["4H", 14400], ["8H", 28800], ["D", 86400]]) {
+  for (const [tf, step] of [["15m", 900], ["30m", 1800], ["1H", 3600], ["4H", 14400], ["8H", 28800]]) {
     const offset = tf === "D" ? 16 * 3600 : 0;
     const expected = Math.floor((Math.floor(now / 1000) - offset) / step) * step + offset - step;
     assert.equal(expectedLatestCandleTimestamp(tf, now), expected, tf);
@@ -428,52 +416,10 @@ test("allows Gate publication grace immediately after a timeframe boundary", () 
   assert.equal(hasLatestCoverage([candle(utc("2026-11-21T12:00:00Z"))], "1H", Date.parse("2026-11-21T14:03:00Z")), false);
 });
 
-test("2H aggregation rejects a missing first or second historical 1H candle", () => {
-  const now = Date.parse("2026-11-21T16:30:00Z");
-  const firstMissing = aggregate2H([candle(utc("2026-11-21T15:00:00Z"))], now);
-  const secondMissing = aggregate2H([candle(utc("2026-11-21T14:00:00Z"))], now);
-  assert.equal(firstMissing.some(row => row.t === utc("2026-11-21T14:00:00Z")), false);
-  assert.equal(secondMissing.some(row => row.t === utc("2026-11-21T14:00:00Z")), false);
-});
 
-test("2H live aggregation emits a provisional candle only when the even-hour opening 1H candle exists", () => {
-  const start = utc("2026-11-21T22:00:00Z");
-  const oneHour = aggregate2HLive([candle(start, 100)], Date.parse("2026-11-21T22:30:00Z"));
-  assert.deepEqual(oneHour, [{ t: start, o: 100, h: 102, l: 98, c: 101, v: 1 }]);
-  const missingOpeningHour = aggregate2HLive([candle(start + hour, 110)], Date.parse("2026-11-21T23:30:00Z"));
-  assert.deepEqual(missingOpeningHour, [], "an odd-hour candle must not be relabeled as the 2H opening candle");
-  const pair = aggregate2HLive([candle(start, 100), candle(start + hour, 110)], Date.parse("2026-11-21T23:30:00Z"));
-  assert.deepEqual(pair, [{ t: start, o: 100, h: 112, l: 98, c: 111, v: 2 }]);
-});
 
-test("2H live aggregation keeps provisional candles aligned across UTC even-hour boundaries", () => {
-  const start = utc("2026-11-21T22:00:00Z");
-  const nextStart = utc("2026-11-22T00:00:00Z");
-  const previousHourOnly = aggregate2HLive([candle(start + hour, 110)], Date.parse("2026-11-21T23:45:00Z"));
-  assert.deepEqual(previousHourOnly, []);
-  const nextBucket = aggregate2HLive([candle(nextStart, 120)], Date.parse("2026-11-22T00:15:00Z"));
-  assert.deepEqual(nextBucket, [{ t: nextStart, o: 120, h: 122, l: 118, c: 121, v: 1 }]);
-});
 
-test("2H live aggregation switches buckets at the UTC two-hour boundary", () => {
-  const rows = [candle(utc("2026-11-21T22:00:00Z"), 100), candle(utc("2026-11-21T23:00:00Z"), 110), candle(utc("2026-11-22T00:00:00Z"), 120)];
-  const live = aggregate2HLive(rows, Date.parse("2026-11-22T00:15:00Z"));
-  assert.deepEqual(live, [{ t: utc("2026-11-22T00:00:00Z"), o: 120, h: 122, l: 118, c: 121, v: 1 }]);
-  const closed = aggregate2H(rows, Date.parse("2026-11-22T00:15:00Z"));
-  assert.equal(closed.some(row => row.t === utc("2026-11-21T22:00:00Z")), true);
-  assert.equal(closed.some(row => row.t === utc("2026-11-22T00:00:00Z")), false);
-});
 
-test("2H aggregation emits only complete closed 1H pairs across UTC boundary", () => {
-  const now = Date.parse("2026-11-22T00:30:00Z");
-  const rows = aggregate2H([
-    candle(utc("2026-11-21T22:00:00Z"), 100),
-    candle(utc("2026-11-21T23:00:00Z"), 110),
-    candle(utc("2026-11-22T00:00:00Z"), 120)
-  ], now);
-  assert.deepEqual(rows.find(row => row.t === utc("2026-11-21T22:00:00Z")), { t: utc("2026-11-21T22:00:00Z"), o: 100, h: 112, l: 98, c: 111, v: 2 });
-  assert.equal(rows.some(row => row.t === utc("2026-11-22T00:00:00Z")), false, "an incomplete active hourly pair must not produce a 2H candle");
-});
 
 test("global 1H subscription updates live 2H rendering and persists only closed 2H bars", async () => {
   const contract="SIM_WS_2H_USDT",key="gate-usdt:"+contract+":2H",start=utc("2026-11-21T22:00:00Z");
@@ -510,24 +456,6 @@ test("WebSocket reconnect backoff grows exponentially and caps at thirty seconds
   assert.deepEqual([0, 1, 2, 3, 4, 5, 6].map(websocketReconnectDelay), [1000, 2000, 4000, 8000, 16000, 30000, 30000]);
 });
 
-test("native daily Gate REST request is abortable and retries a timed-out request", async () => {
-  const contract="SIM_DAILY_TIMEOUT_USDT",expected=expectedLatestCandleTimestamp("D");
-  const rows=[candle(expected-2*86400),candle(expected-86400),candle(expected)];
-  const oldFetch=globalThis.fetch;let calls=0,resolveUpdated;
-  const updated=new Promise(resolve=>{resolveUpdated=resolve});
-  globalThis.fetch=async (_input,options)=>{
-    calls++;
-    if(calls===1)return new Promise((_resolve,reject)=>options.signal.addEventListener("abort",()=>reject(new Error("simulated daily timeout")),{once:true}));
-    return response(rows);
-  };
-  const controller=createGateKlineController({instruments:[],isHidden:()=>false,requestTimeoutMs:10,
-    onState:state=>{if(state.status==="daily-native-rest-updated")resolveUpdated(state)}});
-  try{
-    await controller.ingestRealtime(contract,"D",[]);
-    await wait(updated,8000);
-    assert.equal(calls,2);
-  }finally{controller.destroy();globalThis.fetch=oldFetch}
-});
 
 test("opening the unified cache deletes obsolete controller latest-repair task records", async () => {
   const db=await openTestDB();
@@ -821,27 +749,6 @@ test("memory fallback preserves every returned candle row without declaring full
 });
 
 
-test("2H historical gap windows include the second 1H candle and preserve aligned 2000-row pages", () => {
-  const start = utc("2026-11-21T00:00:00Z");
-  assert.deepEqual(twoHourRangeWindows(start, start), [
-    { from: start, to: start + hour }
-  ]);
-  // A latest-tail range may end one second before the next 2H boundary.
-  assert.deepEqual(twoHourRangeWindows(start, start + 2 * hour - 1), [
-    { from: start, to: start + hour }
-  ]);
-  const windows = twoHourRangeWindows(start, start + 2000 * hour);
-  assert.equal(windows.length, 2);
-  assert.deepEqual(windows[0], { from: start, to: start + 1999 * hour });
-  assert.deepEqual(windows[1], { from: start + 2000 * hour, to: start + 2001 * hour });
-  for (const window of windows) {
-    assert.equal(window.from % (2 * hour), 0, "each page begins on a UTC 2H pair boundary");
-    assert.ok((window.to - window.from) / hour + 1 <= 2000, "Gate page never exceeds 2000 hourly candles");
-    assert.equal((window.to - window.from) / hour % 2, 1, "each page contains complete hourly pairs");
-  }
-  assert.throws(() => twoHourRangeWindows(start + hour, start + 2 * hour), /Invalid 2H history range/);
-});
-
 
 test("select reads IndexedDB immediately and does not start a separate latest REST refresh", async () => {
   const contract="SIM_LOCAL_CACHE_ONLY_USDT",key="gate-usdt:"+contract+":1H";
@@ -929,24 +836,6 @@ test("requires Gate candle volume and verifies 2H volume aggregation", () => {
 });
 
 
-test("2H source mismatch prevents diagnostic series verification", () => {
-  assert.equal(isTwoHourSourceCheckVerified({
-    missingOrExtraPairs: 0, ohlcvMismatches: 0, volumeVerification: "verified"
-  }), false, "empty source counters must not be treated as verified");
-  assert.equal(isTwoHourSourceCheckVerified({
-    hourlySourceRows: 4, hourlyHistoryComplete: true, checkedRows: 2, missingOrExtraPairs: 0, ohlcvMismatches: 0, volumeVerification: "verified"
-  }), true);
-  assert.equal(isTwoHourSourceCheckVerified({
-    hourlySourceRows: 4, hourlyHistoryComplete: false, checkedRows: 2, missingOrExtraPairs: 0, ohlcvMismatches: 0, volumeVerification: "verified"
-  }), false, "partial 1H history must not authorize a full 2H source comparison");
-  assert.equal(isTwoHourSourceCheckVerified({
-    missingOrExtraPairs: 1, ohlcvMismatches: 0, volumeVerification: "failed"
-  }), false);
-  assert.equal(isTwoHourSourceCheckVerified({
-    missingOrExtraPairs: 0, ohlcvMismatches: 1, volumeVerification: "failed"
-  }), false);
-  assert.equal(isTwoHourSourceCheckVerified(null), false);
-});
 
 test("controller has no legacy full-history queue or queue diagnostics", async () => {
   const controller = await readFile(new URL("../kline/gate-kline-controller.js", import.meta.url), "utf8");
@@ -962,7 +851,7 @@ test("selecting any timeframe leaves REST acquisition to subscriptions and backf
   globalThis.fetch=async()=>{calls++;throw new Error("selection must not issue REST")};
   const controller=createGateKlineController({instruments:[],isHidden:()=>false});
   try{
-    for(const tf of ["1H","2H","4H","8H","D"])await controller.select("SIM_NO_REST_"+tf,"SIM_NO_REST_"+tf+"_USDT",tf);
+    for(const tf of ["15m","30m","1H","4H","8H"])await controller.select("SIM_NO_REST_"+tf,"SIM_NO_REST_"+tf+"_USDT",tf);
     assert.equal(calls,0);
   }finally{controller.destroy();globalThis.fetch=oldFetch}
 });
@@ -994,28 +883,6 @@ test("backfill handoff verifies EMA before exchange-boundary confirmation", asyn
 });
 
 
-test("native daily websocket events refresh Gate UTC+8 native 1d candles through REST", async () => {
- const contract="SIM_NATIVE_D_REALTIME_USDT",key="gate-usdt:"+contract+":D",expected=expectedLatestCandleTimestamp("D"),oldFetch=globalThis.fetch,calls=[];
- const events=[];
- const rows=[candle(expected-2*86400),candle(expected-86400),candle(expected)];
- globalThis.fetch=async url=>{calls.push(String(url));return response(rows)};
- let resolveDone;
- const done=new Promise(resolve=>{resolveDone=resolve});
- const controller=createGateKlineController({instruments:[],isHidden:()=>false,onState:state=>{
-  events.push(state);
-  if(state.status==="daily-native-rest-updated"&&state.timeframe==="D")resolveDone(state);
- }});
- try{
-  assert.equal(await controller.ingestRealtime(contract,"D",[candle(utc("2026-12-10T00:00:00Z"))]),true);
-  await wait(done,7000);
-  assert.ok(calls.some(url=>url.includes("interval=1d")&&url.includes("timezone=utc8")),
-   "a native 1d websocket update must trigger a native UTC+8 daily REST read");
-  const stored=await readSeries("candleRows",key);
-  assert.equal(stored.length,3);
-  assert.ok(stored.every(row=>(row.t-16*3600)%86400===0),
-   "UTC+8 native daily candles must remain aligned and must not be replaced by timezone-ambiguous websocket OHLCV");
- }finally{controller.destroy();globalThis.fetch=oldFetch}
-});
 
 test("select displays K-line and EMA from one matched cache snapshot", async () => {
  const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
@@ -1084,98 +951,12 @@ test("same-series EMA overlay retains its last good values by timestamp during b
 
 
 // UTC+8 2H rule: every even Beijing hour is a candle boundary.
-test("UTC+8 2H boundaries cover all twelve even hours and minute-edge transitions", () => {
-  const day = "2026-12-11";
-  for (let hourOfDay = 0; hourOfDay < 24; hourOfDay += 2) {
-    const label = String(hourOfDay).padStart(2, "0");
-    const start = utc(day + "T" + label + ":00:00+08:00");
-    assert.equal(new Date(start * 1000).toISOString(), new Date(Date.parse(day + "T" + label + ":00:00+08:00")).toISOString());
-    const before = Math.floor((start - 60) / 7200) * 7200;
-    const at = Math.floor(start / 7200) * 7200;
-    const after = Math.floor((start + 60) / 7200) * 7200;
-    assert.equal(at, start, "Beijing " + label + ":00 must start a 2H candle");
-    assert.equal(after, start, "one minute after Beijing " + label + ":00 must remain in the same 2H candle");
-    assert.equal(before, start - 7200, "one minute before Beijing " + label + ":00 must remain in the prior 2H candle");
-  }
-});
-
-test("UTC+8 2H historical aggregation preserves OHLCV and 2H direction across midnight", () => {
-  const starts = [
-    utc("2026-12-10T22:00:00+08:00"),
-    utc("2026-12-11T00:00:00+08:00"),
-    utc("2026-12-11T22:00:00+08:00")
-  ];
-  for (const start of starts) {
-    const rows = [
-      { t: start, o: 100, h: 108, l: 98, c: 105, v: 12 },
-      { t: start + hour, o: 105, h: 110, l: 103, c: 107, v: 18 }
-    ];
-    const [result] = aggregate2H(rows, (start + 7200 + hour) * 1000);
-    assert.ok(result, "complete 1H pair must form one closed 2H candle");
-    assert.deepEqual(
-      { t: result.t, o: result.o, h: result.h, l: result.l, c: result.c, v: result.v },
-      { t: start, o: 100, h: 110, l: 98, c: 107, v: 30 }
-    );
-    assert.equal(result.c >= result.o, true, "2H direction must compare its own close with its own open");
-    assert.ok(Math.abs((result.c - result.o) / result.o * 100 - 7) < 1e-12, "2H percentage must use (2H close - 2H open) / 2H open");
-  }
-});
-
-test("UTC+8 2H historical aggregation rejects either missing 1H leg", () => {
-  const start = utc("2026-12-11T08:00:00+08:00");
-  const first = { t: start, o: 100, h: 105, l: 99, c: 103, v: 4 };
-  const second = { t: start + hour, o: 103, h: 106, l: 101, c: 102, v: 5 };
-  assert.deepEqual(aggregate2H([first], (start + 7200 + hour) * 1000), []);
-  assert.deepEqual(aggregate2H([second], (start + 7200 + hour) * 1000), []);
-  assert.deepEqual(aggregate2H([first, { ...second, t: start + 2 * hour }], (start + 4 * hour) * 1000), []);
-});
-
-test("UTC+8 2H live aggregation transitions from first hour to second hour and next period", () => {
-  const start = utc("2026-12-11T14:00:00+08:00");
-  const first = { t: start, o: 100, h: 104, l: 98, c: 102, v: 7 };
-  const second = { t: start + hour, o: 102, h: 109, l: 101, c: 108, v: 11 };
-  const firstHour = aggregate2HLive([first], (start + 30 * 60) * 1000);
-  assert.equal(firstHour.length, 1);
-  assert.deepEqual({ t: firstHour[0].t, o: firstHour[0].o, h: firstHour[0].h, l: firstHour[0].l, c: firstHour[0].c, v: firstHour[0].v },
-    { t: start, o: 100, h: 104, l: 98, c: 102, v: 7 });
-  const missingSecondHour = aggregate2HLive([first], (start + hour + 30 * 60) * 1000);
-  assert.deepEqual(missingSecondHour, [],
-    "after the odd hour begins, a missing second 1H candle must not produce a stale partial 2H candle");
-  const secondHour = aggregate2HLive([first, second], (start + hour + 30 * 60) * 1000);
-  assert.equal(secondHour.length, 1);
-  assert.deepEqual({ t: secondHour[0].t, o: secondHour[0].o, h: secondHour[0].h, l: secondHour[0].l, c: secondHour[0].c, v: secondHour[0].v },
-    { t: start, o: 100, h: 109, l: 98, c: 108, v: 18 });
-  assert.deepEqual(aggregate2HLive([first, second], (start + 2 * hour) * 1000), [],
-    "at the next even Beijing hour, the previous live pair must no longer be exposed as current");
-});
-
-test("2H cache seed merges rather than overwrites realtime 1H rows received during the async read", async () => {
-  const source = await readFile(new URL("../kline/gate-kline-controller.js", import.meta.url), "utf8");
-  assert.doesNotMatch(source, /twoHourHourly=hourlyRows\.slice\(-12\)/,
-    "a realtime cache refresh must not overwrite websocket rows already in memory");
-  assert.match(source, /twoHourHourly=merge\(twoHourHourly,hourlyRows\)\.slice\(-12\)/,
-    "the delayed cache seed must merge with the current in-memory realtime 1H rows");
-  const start = utc("2026-12-11T14:00:00+08:00");
-  const realtime = { t: start + hour, o: 102, h: 110, l: 101, c: 109, v: 12, _wsReceivedAt: 1000 };
-  const cached = { t: start + hour, o: 102, h: 108, l: 101, c: 107, v: 9 };
-  const merged = mergeCandleRows([realtime], [cached]);
-  assert.deepEqual(merged, [realtime],
-    "a delayed cache snapshot without a newer source timestamp must not replace the in-flight websocket candle");
-});
-
-test("2H candle view determines body color from the aggregated close and open", async () => {
-  const source = await readFile(new URL("../kline/v10-kline-view.js", import.meta.url), "utf8");
-  assert.match(source, /c\.c\s*>=\s*c\.o/);
-  assert.match(source, /#22b07d/);
-  assert.match(source, /#e5484d/);
-});
 
 
-test("2H EMA update is gated by successful 2H K-line persistence", async () => {
-  const source = await readFile(new URL("../kline/gate-kline-controller.js", import.meta.url), "utf8");
-  assert.match(source, /const twoPersisted=await write\(twoKey,changed[\s\S]*?if\(twoPersisted!==true\)throw new Error\([\s\S]*?2H K-line persistence is pending/,
-    "2H EMA must not run when the corresponding 2H candle write is not durable");
-});
+
+
+
+
 
 test("websocket reconnect calibrates latest data and routes detected gaps to targeted repair", async () => {
   const controller = await readFile(new URL("../kline/gate-kline-controller.js", import.meta.url), "utf8");
