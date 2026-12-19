@@ -228,6 +228,31 @@ function buildRealtimeEmaValues(rows,tf,now=Date.now()){
   String(period),Array.from(calculated.get(period)||[],value=>Number.isFinite(value)?value:null)
  ]));
 }
+function buildIncrementalRealtimeEmaValues(previousRows,rows,tf,previousValues,now=Date.now()){
+ const closed=rows.filter(row=>isClosedCandle(row,tf,now)),lastClosed=closed.at(-1);
+ const closedIndex=lastClosed?rows.findIndex(row=>row.t===lastClosed.t):-1;
+ if(!Array.isArray(previousRows)||!previousRows.length||!previousValues||
+    closedIndex!==previousRows.length-1||rows.length!==previousRows.length+1)return buildRealtimeEmaValues(rows,tf,now);
+ const priorIndex=previousRows.length-2,out={};
+ for(const period of EMA_PERIODS){
+  const source=previousValues[String(period)];
+  if(!Array.isArray(source)||source.length!==previousRows.length)return buildRealtimeEmaValues(rows,tf,now);
+  const values=source.slice();values.length=rows.length;
+  let value=null;
+  if(closed.length>=period){
+   if(closed.length===period)value=seedEmaValue(closed,period);
+   else{
+    const previous=source[priorIndex];
+    if(!Number.isFinite(previous)||previous<=0)return buildRealtimeEmaValues(rows,tf,now);
+    value=advanceEmaValue(lastClosed.c,previous,period);
+   }
+  }
+  values[closedIndex]=Number.isFinite(value)&&value>0?value:null;
+  for(let i=closedIndex+1;i<rows.length;i++)values[i]=values[closedIndex];
+  out[String(period)]=values;
+ }
+ return out;
+}
 async function ensureEmaSeries(key,rows,db,snapshot=null){
  if(!Array.isArray(rows)||!rows.length||!db)return false;
  const tf=key.slice(key.lastIndexOf(":")+1);
@@ -845,17 +870,22 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
   const receivedAt=sourceTimestamp(),incoming=normalized.map(row=>({...row,_wsReceivedAt:receivedAt}));
   const key=keyOf(nextContract,tf);
   if(contract===nextContract&&timeframe===tf){
-   const previousLatest=loadedKey===key?(candles.at(-1)?.t??0):0;
-   candles=loadedKey===key?retainActiveRows(nextContract,tf,merge(candles,incoming)):merge(incoming);
+   const previousRows=candles,previousEma=getHotEma(key,previousRows);
+   const previousLatest=loadedKey===key?(previousRows.at(-1)?.t??0):0;
+   candles=loadedKey===key?retainActiveRows(nextContract,tf,merge(previousRows,incoming)):merge(incoming);
    loadedKey=key;
    const displayRows=normalize(candles,tf),candleRolled=(displayRows.at(-1)?.t??0)>previousLatest;
-   // Match V13: paint K immediately and advance the closed-candle EMA on rollover.
-   // Neither IndexedDB persistence nor background repair may delay either display.
+   // Match V13: reuse the validated hot EMA cache, advance only on candle rollover,
+   // and keep same-candle WebSocket ticks from invalidating the incremental base.
    frame?.contentWindow?.setCandles?.(displayRows,{preserveViewport:true});
    if(candleRolled){
-    const emaValues=buildRealtimeEmaValues(displayRows,tf);
+    const emaValues=previousEma
+     ?buildIncrementalRealtimeEmaValues(previousRows,displayRows,tf,previousEma)
+     :buildRealtimeEmaValues(displayRows,tf);
+    setHotEma(key,displayRows,emaValues,emaSourceSignature(displayRows));
     frame?.contentWindow?.setVegasEmaCandles?.(displayRows,emaValues,false);
    }else{
+    if(previousEma)setHotEma(key,displayRows,previousEma,emaSourceSignature(displayRows));
     frame?.contentWindow?.setVegasEmaCandles?.(displayRows,null,true);
    }
   }
@@ -928,6 +958,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
      if(!current(token)||!canWork()||loadedKey!==key)return;
      const displayEma=cachedEmaPayload&&sameEmaSourceRows(candles,cachedEmaPayload.rows,tf)?cachedEmaPayload.values:null;
      if(displayEma){
+      setHotEma(key,candles,displayEma,emaSourceSignature(candles));
       onState({status:"ema-cache-display-ready",key,candleCount:cachedEmaPayload.rows.length,source:cachedEmaPayload.source,synchronized:true});
       // EMA is painted after its own cache becomes ready; preserve the K-line viewport.
       render(candles,token,tf,displayEma,false,true);
@@ -937,6 +968,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
      const displayDB=await displayDBPromise;
      const verifiedEma=await loadOrRebuildEmaSeries(key,displayRows,cached,displayDB,cachedEma,true);
      if(!current(token)||!canWork()||loadedKey!==key||!sameEmaSourceRows(candles,displayRows,tf)||!verifiedEma)return;
+     setHotEma(key,candles,verifiedEma,emaSourceSignature(candles));
      onState({status:"ema-cache-background-verified",key,candleCount:displayRows.length,source:"indexeddb"});
      render(candles,token,tf,verifiedEma,false,true);
     }catch(error){
