@@ -295,8 +295,10 @@ if "independent recalculation mismatch" not in controller or "const recalculated
 scheduler = (ROOT / "kline/gate-request-scheduler.js").read_text(encoding="utf-8")
 if "status === 408" not in scheduler or "retryAfter" not in scheduler or "RETRYABLE_STATUS" not in scheduler:
     fail("shared Gate request scheduler must retry HTTP 408/429/5xx and honor Retry-After")
-if "latestCoveragePresent=rows.length>0&&rows.at(-1).t>=expectedLatestCandleTimestamp(tf)" not in backfill or "candleSourceWins(row,localExpected.find(item=>item.t===row.t))" not in backfill:
-    fail("backfill must only fill missing latest coverage and preserve concurrent fresher cache writes")
+if "fetchLatestRows(contract,tf,abort.signal,key)" not in backfill or "candleSourceWins(row,localExpected.find(item=>item.t===row.t))" not in backfill:
+    fail("backfill must refresh Gate latest candles on every repair and preserve concurrent fresher cache writes")
+if 'if(prev?.status==="completed")' not in backfill or 'readAll(marketDB,ROWS,"series",task.key)' not in backfill or "hasVerifiedCompletedHistory(prev,meta,task.key,task.timeframe,localRows)" not in backfill:
+    fail("completed K-line series must pass a full local cache continuity check before being skipped")
 if "gate-request-scheduler.js?v=v10-kline-coordination-20261206-8" not in controller or "gate-request-scheduler.js?v=v10-kline-coordination-20261206-8" not in backfill:
     fail("both K-line engines must load the same current shared Gate scheduler release")
 series_coordinator = (ROOT / "kline/series-coordinator.js").read_text(encoding="utf-8")
@@ -304,8 +306,8 @@ if "cross-tab-locks.js?v=v10-cross-tab-locks-20261206-3" not in series_coordinat
     fail("K-line series mutations must use the current cross-tab lease coordinator with same-tab fallback when cross-tab storage is unavailable")
 if 'TASKS="tasks"' not in backfill or "function writeTask(db,task)" not in backfill or 'status:"failed"' not in backfill or "nextRetryAt" not in backfill:
     fail("failed historical gap tasks must persist in the independent backfill IndexedDB")
-if "scheduleRetry" not in backfill or "retryTimer" not in backfill or "latestCoveragePresent" not in backfill:
-    fail("failed historical and stale latest-tail tasks must retry through the backfill queue")
+if "scheduleRetry" not in backfill or "retryTimer" not in backfill or "fetchLatestRows" not in backfill:
+    fail("failed historical and latest-tail tasks must retry through the backfill queue")
 
 # The visible V14 timeframe wheel contains five native Gate periods.
 timeframe = (ROOT / "modules/timeframe-switch/index.html").read_text(encoding="utf-8")
