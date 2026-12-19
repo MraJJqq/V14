@@ -474,7 +474,7 @@ export function createV10BackfillSystem({instruments=[],onState=()=>{},onSeriesU
      }
      // Reuse the previous full-history proof for old ranges. Read all cached
      // rows only when the proof is absent/invalid or the bounded window failed.
-     const metadataProofValid=prev?.status==="completed"&&hasVerifiedCompletedHistoryFromMetadata(prev,meta,task.key,task.timeframe);
+     const metadataProofValid=prev?.status==="completed"&&(reason!=="resume"||!!resumeWindow)&&hasVerifiedCompletedHistoryFromMetadata(prev,meta,task.key,task.timeframe);
      if(prev?.status==="completed"&&!localRows&&!localCacheReadFailed&&!metadataProofValid){
       try{localRows=await readAll(marketDB,ROWS,"series",task.key)}
       catch(error){localCacheReadFailed=true;emit({status:"backfill-series-cache-read-failed",symbol:task.symbol,contract:task.contract,timeframe:task.timeframe,key:task.key,error:String(error?.message||error)})}
