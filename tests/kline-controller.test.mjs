@@ -1001,9 +1001,16 @@ test("EMA incremental updates reject records with invalid value signatures",()=>
  assert.equal(isValidEmaRecord(record,key,timestamp,101),false);
 });
 
-test("controller latest resync is scoped to the active Gate series",()=>{
+test("controller latest resync is scoped to the active Gate series",async()=>{
  const target=buildLatestResyncTarget("BTC_USDT","1H");
  assert.deepEqual({contract:target.contract,timeframe:target.timeframe,key:target.key},{contract:"BTC_USDT",timeframe:"1H",key:"gate-usdt:BTC_USDT:1H"});
  assert.match(target.url,/interval=1h&limit=3/);
  assert.equal(buildLatestResyncTarget("BTC_USDT","invalid"),null);
+ const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
+ const start=source.indexOf(" async function resyncLatest(){");
+ const end=source.indexOf("\n async function ingestRealtime(",start);
+ assert.ok(start>=0&&end>start);
+ const implementation=source.slice(start,end);
+ assert.match(implementation,/buildLatestResyncTarget\(contract,timeframe\)/);
+ assert.doesNotMatch(implementation,/for\(const item of instruments\)/,"single-series resync must not scan the full universe");
 });
