@@ -218,7 +218,7 @@ test("resume detects and repairs a completed-cache gap outside the offline windo
   assert.equal(meta.historyBoundaryReached,true);
   assert.equal(meta.historyComplete,true);
  }finally{
-  system.destroy();globalThis.fetch=oldFetch;
+  system.destroy();globalThis.fetch=oldFetch;localStorage.removeItem("vegas-v14-backfill-lifecycle-v2");
   const cleanMarket=await openMarketDB();await clearMarketSeries(cleanMarket,[key]);cleanMarket.close();
   const cleanBack=await openBackfillDB(),cleanTx=cleanBack.transaction(["tasks","staging","locks"],"readwrite");
   cleanTx.objectStore("tasks").delete(key);cleanTx.objectStore("locks").delete(key);
