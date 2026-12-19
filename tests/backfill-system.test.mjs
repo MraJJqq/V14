@@ -713,4 +713,6 @@ test("Gate backfill starts with the active symbol and timeframe like the V13 con
  assert.match(source,/getActiveSelection=\(\)=>\(\{\}\)/);
  assert.match(source,/const active=getActiveSelection\(\)\|\|\{\},plan=buildPatrolPlan\(instruments,active\.symbol\|\|"",active\.timeframe\|\|"4H"\)/);
  assert.match(runtime,/getActiveSelection:\(\)=>controller\?\.state\|\|\{\}/);
+ assert.match(runtime,/async function selectKlineSeries\(symbol,contract,tf\).*maintenance\.run\("reconnect","gate-usdt:"\+contract\+":"\+tf\)/);
+ assert.match(runtime,/onResync:\(\)=>\{void maintenance\.run\("reconnect"\)/);
 });
