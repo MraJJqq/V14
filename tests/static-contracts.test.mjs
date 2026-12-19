@@ -59,3 +59,10 @@ test("V14 reconnect and page resume only resync the selected latest series",asyn
  assert.match(runtime,/onResync:\(\)=>\{if\(controllerReady\)void controller\.resyncLatest\(\);\}/);
  assert.match(runtime,/subscriptionManager\?\.start\(\);void controller\.resyncLatest\(\);refreshDrawingLayout\(\)/);
 });
+
+test("V14 uses persistent backfill tasks and a lifecycle maintenance coordinator",async()=>{
+ const runtime=await read("modules/v14-runtime.js"),backfill=await read("kline/v14-backfill-system.js"),maintenance=await read("kline/v14-maintenance-coordinator.js");
+ assert.match(runtime,/createV14BackfillSystem/);assert.match(runtime,/createV14MaintenanceCoordinator/);assert.match(runtime,/maintenance\.start\(\)/);assert.match(runtime,/maintenance\?\.suspend\(\)/);assert.match(runtime,/maintenance\?\.destroy\(\)/);
+ assert.match(backfill,/vegas-v14-backfill-tasks/);assert.match(backfill,/status:"completed"/);assert.match(backfill,/nextRetryAt/);assert.match(backfill,/controller\.repairSeries\(instrument,task\.timeframe,\{managed:true\}\)/);
+ assert.match(maintenance,/backfill\.resume\(\)/);assert.match(maintenance,/backfill\.suspend\(\)/);
+});
