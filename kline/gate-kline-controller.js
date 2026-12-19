@@ -453,6 +453,37 @@ async function updateLatestEma(key,rows,db,snapshot=null){
    const sourceSignature=emaSourceSignature(rows),last=rows[rows.length-1],same=meta.newestTimestamp===last.t,tf=key.slice(key.lastIndexOf(":")+1);
    const closedSignature=closedEmaSourceSignature(rows,tf),snapshotValid=sameCandleSnapshot(meta.newestCandleSnapshot,last);
    if(meta.sourceSignature===sourceSignature&&meta.closedSourceSignature===closedSignature&&meta.candleCount===rows.length&&snapshotValid){finished=true;resolve(true);return}
+   if(!isClosedCandle(last,tf)&&rows.length===meta.candleCount+1&&!same){
+    const previous=rows[rows.length-2],prior=rows[rows.length-3],previousTime=previous?.t,priorTime=prior?.t,closedCount=rows.length-1;
+    const priorClosedSignature=closedEmaSourceSignature(rows.slice(0,-2),tf);
+    const rolloverCompatible=!!previous&&isClosedCandle(previous,tf)&&meta.newestTimestamp===previousTime&&
+     meta.newestCandleSnapshot?.t===previousTime&&meta.candleCount===rows.length-1&&
+     meta.oldestTimestamp===rows[0].t&&meta.closedSourceSignature===priorClosedSignature;
+    if(!rolloverCompatible){full();return}
+    const applyRollover=record=>{
+     const needsPrior=closedCount>Math.min(...EMA_PERIODS);
+     if(needsPrior&&(!record||!prior||record.id!==key+"|"+priorTime||record.series!==key||record.t!==priorTime||record.sourceClose!==prior.c)){full();return}
+     const priorValues=Object.fromEntries(EMA_PERIODS.map(period=>[String(period),record?.["e"+period]??null]));
+     const tailValues=buildIncrementalRealtimeEmaTail(rows,priorValues,tf);
+     if(!tailValues){full();return}
+     const previousOutput={id:key+"|"+previousTime,series:key,t:previousTime,sourceClose:previous.c};
+     const output={id:key+"|"+last.t,series:key,t:last.t,sourceClose:last.c};
+     for(const period of EMA_PERIODS){previousOutput["e"+period]=tailValues[String(period)];output["e"+period]=tailValues[String(period)]}
+     previousOutput.valueSignature=emaRecordSignature(previousOutput);
+     output.valueSignature=emaRecordSignature(output);
+     store.put(previousOutput);store.put(output);
+     metaStore.put({...meta,id:"ema|"+key,valid:true,candleCount:rows.length,oldestTimestamp:rows[0].t,
+      newestTimestamp:last.t,newestClose:last.c,newestCandleSnapshot:candleSnapshot(last),
+      sourceSignature,closedSourceSignature:closedSignature,updatedAt:Date.now()});
+    };
+    if(closedCount>Math.min(...EMA_PERIODS)){
+     if(!priorTime){full();return}
+     const priorReq=store.get(key+"|"+priorTime);
+     priorReq.onsuccess=()=>applyRollover(priorReq.result);
+     priorReq.onerror=()=>fail(tx.error);
+    }else applyRollover(null);
+    return;
+   }
    if(!isClosedCandle(last,tf)){
     const priorRows=meta.newestCandleSnapshot?[...rows.slice(0,-1),meta.newestCandleSnapshot]:null;
     const priorSignature=priorRows?emaSourceSignature(priorRows):"";
