@@ -17,3 +17,32 @@ test("derives contract names from USDT symbols and deduplicates identical contra
  assert.equal(plan.length,5);
  assert.deepEqual(plan.map(item=>item.key),["15m|BTC_USDT","30m|BTC_USDT","1h|BTC_USDT","4h|BTC_USDT","8h|BTC_USDT"]);
 });
+
+import {createGateWebSocketSubscriptions} from "../kline/gate-websocket-subscriptions.js";
+import {normalizeGateCardTicker} from "../cards/gate-card-ticker.js";
+class FakeWebSocket{
+ static OPEN=1;static instances=[];
+ constructor(url){this.url=url;this.readyState=0;this.sent=[];FakeWebSocket.instances.push(this)}
+ send(value){this.sent.push(JSON.parse(value))}
+ open(){this.readyState=FakeWebSocket.OPEN;this.onopen?.()}
+ message(value){this.onmessage?.({data:JSON.stringify(value)})}
+ close(){this.readyState=3;this.onclose?.()}
+}
+function fakeTimers(){let next=1;return{setTimeout(){return next++},clearTimeout(){},setInterval(){return next++},clearInterval(){}}}
+test("shares the Gate WebSocket for all 55 K-line feeds and the 11 card tickers",()=>{
+ FakeWebSocket.instances.length=0;const timers=fakeTimers(),updates=[];
+ const instruments=Array.from({length:11},(_,index)=>({symbol:"S"+index,gateContract:"S"+index+"_USDT"}));
+ const manager=createGateWebSocketSubscriptions({instruments,onTicker:(contract,row)=>updates.push([contract,row.last]),WebSocketImpl:FakeWebSocket,setTimeoutImpl:timers.setTimeout,clearTimeoutImpl:timers.clearTimeout,setIntervalImpl:timers.setInterval,clearIntervalImpl:timers.clearInterval});
+ manager.start();const ws=FakeWebSocket.instances[0];ws.open();
+ const ticker=ws.sent.find(message=>message.channel==="futures.tickers");
+ assert.equal(ticker.payload.length,11);assert.equal(manager.state.subscriptions,55);assert.equal(manager.state.tickerSubscriptions,11);
+ ws.message({id:ticker.id,channel:"futures.tickers",event:"subscribe",error:null,result:{status:"success"}});
+ assert.equal(manager.state.tickerAcknowledged,true);
+ ws.message({channel:"futures.tickers",event:"update",result:[{contract:"S0_USDT",last:"123",change_price:"3"}]});
+ assert.deepEqual(updates,[["S0_USDT","123"]]);manager.destroy();
+});
+test("normalizes Gate ticker last and daily open prices",()=>{
+ assert.deepEqual(normalizeGateCardTicker({contract:"BTC_USDT",last:"110",change_price:"10"}),{contract:"BTC_USDT",last:110,open:100});
+ assert.deepEqual(normalizeGateCardTicker({contract:"BTC_USDT",last:"110",change_percentage:"10"}),{contract:"BTC_USDT",last:110,open:100});
+ assert.equal(normalizeGateCardTicker({contract:"BTC_USDT",last:"0"}),null);
+});

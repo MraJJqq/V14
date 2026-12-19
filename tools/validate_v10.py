@@ -230,12 +230,12 @@ if "discardedLegacyArray" not in controller:
 
 
 # Static CSS/JS entry resources use explicit per-system cache tokens.
-STATIC_ASSET_VERSION = "v14-20261219-02"
+STATIC_ASSET_VERSION = "v14-20261219-03"
 KLINE_SYNC_VERSION = "v10-local-kline-20261207-01"
 VIEW_SYNC_VERSION = "v10-ema-stale-while-revalidate-20261210-1"
 CONTROLLER_SYNC_VERSION = "v10-ema-synchronized-render-20261210-1"
-APP_UPDATE_VERSION = "v14-20261219-02"
-CARDS_PAUSED_VERSION = "v14-20261219-02"
+APP_UPDATE_VERSION = "v14-20261219-03"
+CARDS_PAUSED_VERSION = "v14-20261219-03"
 static_versions = set()
 static_version_sources = {}
 for page in html_files:
@@ -332,6 +332,15 @@ if "function aggregate2H" in controller or "aggregateComplete2H" in backfill:
     fail("V14 must not contain legacy 2H aggregation code")
 
 # Card quote/order APIs are intentionally single-path; reject removed compatibility shims.
+card_ticker = (ROOT / "cards/gate-card-ticker.js").read_text(encoding="utf-8")
+websocket_source = (ROOT / "kline/gate-websocket-subscriptions.js").read_text(encoding="utf-8")
+if "futures.tickers" not in websocket_source or "normalizeGateCardTicker" not in runtime or "onTicker:(" not in runtime:
+    fail("V14 cards must receive Gate futures.tickers updates on the shared WebSocket")
+if "lifecycle.interval(()=>{refreshCardQuotes();},300000)" in runtime:
+    fail("five-minute REST card quote polling must be removed")
+if "onTickerStale:()=>{void refreshCardQuotes()}" not in runtime:
+    fail("card ticker stale-feed REST fallback is not wired")
+
 card_source = (ROOT / "cards/rolling-cards.js").read_text(encoding="utf-8")
 if "window.updateQuote=" in card_source or "VEGAS_SET_CARD_ORDER" in card_source:
     fail("obsolete single-quote or message-based card-order API remains")

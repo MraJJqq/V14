@@ -109,8 +109,8 @@ test("logo consumes the standalone V10 catalog without V9 module bindings", asyn
   assert.match(logo, /lifecycle\.timeout/);
   assert.match(logo, /ROOT\+entry\[1\]/);
   assert.doesNotMatch(logo, /V9|v9-/);
-  assert.match(html, /v14-20261219-02/);
-  assert.match(html, /v14-20261219-02/);
+  assert.match(html, /v14-20261219-03/);
+  assert.match(html, /v14-20261219-03/);
 });
 
 test("restored five-period wheel keeps its original geometry, transparent surface and runtime bridge", async () => {
@@ -280,9 +280,9 @@ test("WebSocket reconnect restores subscriptions without triggering historical b
   const manager=await source("kline/gate-websocket-subscriptions.js"),runtime=await source("modules/v10-runtime.js");
   assert.match(manager,/websocket-subscriptions-ready/);
   assert.match(manager,/const reconnected=hasReachedReady;hasReachedReady=true/);
-  assert.match(manager,/if\(reconnected\)\{try\{onResync\(\{reconnected:true,subscriptions:plan\.length\}\)/);
+  assert.match(manager,/if\(reconnected\)\{try\{onResync\(\{reconnected:true,subscriptions:plan\.length,tickerSubscriptions:tickerContracts\.length\}\)/);
   assert.match(manager,/websocket-reconnect-scheduled/);
-  assert.match(runtime,/onResync:\(\)=>\{void controller\.resyncLatest\(\)\}/, "reconnect must trigger latest-only calibration");
+  assert.match(runtime,/onResync:\(\)=>\{void controller\.resyncLatest\(\);void refreshCardQuotes\(\)\}/, "reconnect must trigger latest-only calibration and quote fallback");
   assert.doesNotMatch(runtime,/onResync:[^\n]*refreshAll\(null,\{force:true\}\)/);
 });
 
@@ -304,14 +304,24 @@ test("realtime continuity and reconnect recovery verify persisted K-lines before
   assert.match(controller,/resyncPromise=run\.finally\(\(\)=>\{resyncPromise=null\}\)/);
 });
 
-test("Gate quotes retain bounded foreground refresh and failure handling", async () => {
+test("Gate card quotes use the shared WebSocket with bounded REST fallback", async () => {
   const runtime = await source("modules/v10-runtime.js");
-  assert.match(runtime, /300000/);
-  assert.match(runtime, /api\.gateio\.ws\/api\/v4\/futures\/usdt\/tickers/);
-  assert.match(runtime, /attempt<3/);
-  assert.match(runtime, /new AbortController\(\)/);
+  const websocket = await source("kline/gate-websocket-subscriptions.js");
+  const ticker = await source("cards/gate-card-ticker.js");
+  assert.ok(websocket.includes('TICKER_CHANNEL="futures.tickers"'));
+  assert.ok(websocket.includes("onTicker(contract,row"));
+  assert.ok(websocket.includes("TICKER_STALE_MS=45000"));
+  assert.ok(runtime.includes("onTicker:(contract,row)=>"));
+  assert.ok(runtime.includes("onTickerStale:()=>{void refreshCardQuotes()}"));
+  assert.ok(ticker.includes("normalizeGateCardTicker"));
+  assert.ok(runtime.includes("https://api.gateio.ws/api/v4/futures/usdt/tickers"));
+  assert.ok(runtime.includes("attempt<3"));
+  assert.ok(runtime.includes("new AbortController()"));
+  assert.doesNotMatch(runtime, /300000|foregroundInterval/);
+  assert.ok(runtime.includes("cardTickerLastUpdate.set(contract,Date.now())"));
+  assert.ok(runtime.includes("cardTickerLastUpdate.get(contract)||0)>requestStartedAt"));
+  assert.ok(runtime.includes("const requestStartedAt=Date.now()"));
 });
-
 
 test("EMA renders from available local history while backfill continues", async () => {
   const controller = await readFile(new URL("../kline/gate-kline-controller.js", import.meta.url), "utf8");
@@ -492,15 +502,18 @@ test("cache integrity mismatches request targeted serialized history repair", as
   assert.match(backfill, /if\(rerunRequested&&canSchedule\(\)\)\{const rerunKey=rerunTargetKey,nextReason=rerunReason;rerunRequested=false;rerunTargetKey=null;rerunReason="manual-refresh";queueMicrotask/);
 });
  
-test("five-minute timer refreshes card quotes only while K-line maintenance remains startup/resume driven", async () => {
+test("card ticker updates share K-line lifecycle and REST is fallback-only", async () => {
   const runtime = await source("modules/v10-runtime.js");
   const backfill = await source("kline/backfill/v10-backfill-system.js");
   const html = await source("index.html");
-  assert.match(html, /modules\/v10-runtime\.js\?v=v14-20261219-02/);
-  const timer = runtime.slice(runtime.indexOf("function startForegroundTimers()"), runtime.indexOf("function stopForegroundTimers()"));
-  assert.doesNotMatch(timer, /runKlineMaintenance\(\)/);
-  assert.match(runtime, /selectSymbol\(sessionQueue\[logoIndex\]\.symbol\);runKlineMaintenance\(\)/);
-  assert.match(runtime, /maintenance\.resume\(\)/);
+  assert.ok(html.includes("modules/v10-runtime.js?v=v14-20261219-03"));
+  assert.doesNotMatch(runtime, /startForegroundTimers|stopForegroundTimers|300000/);
+  assert.ok(runtime.includes("subscriptionManager.start()"));
+  assert.ok(runtime.includes("subscriptionManager?.resume()"));
+  assert.ok(runtime.includes("subscriptionManager?.suspend()"));
+  assert.ok(runtime.includes("onTickerStale:()=>{void refreshCardQuotes()}"));
+  assert.ok(runtime.includes("selectSymbol(sessionQueue[logoIndex].symbol);runKlineMaintenance()"));
+  assert.ok(runtime.includes("maintenance.resume()"));
   const fullHistoryCheck = backfill.slice(backfill.indexOf("async function runTask("), backfill.indexOf("async function runTaskWithSeriesLease("));
   assert.match(fullHistoryCheck, /fetchRange\(contract,tf,historyFrom,expected,abort\.signal\)/);
   assert.match(fullHistoryCheck, /Persisted full-local-history verification failed/);
