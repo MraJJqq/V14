@@ -1,7 +1,7 @@
-import { createLifecycleScope } from "../shared/lifecycle.js?v=v9-local-kline-20261123-1";
+import { createLifecycleScope } from "../shared/lifecycle.js?v=v10-local-kline-20261207-01";
 const lifecycle=createLifecycleScope();
-const CATALOG=globalThis.V14_INSTRUMENT_CATALOG;
-if(!Array.isArray(CATALOG)||CATALOG.length<1)throw new Error("V14 instrument catalog unavailable");
+const CATALOG=globalThis.V10_INSTRUMENT_CATALOG;
+if(!Array.isArray(CATALOG)||CATALOG.length!==11)throw new Error("V14 instrument catalog unavailable");
 const LOGOS=Object.freeze(Object.fromEntries(CATALOG.map(item=>[item.symbol,[item.logo,item.logoGroup]])));
 const ROOT="../../assets/logos/";
 const TIMEFRAME_MS=Object.freeze({"15m":900000,"30m":1800000,"1H":3600000,"4H":14400000,"8H":28800000});
@@ -49,8 +49,11 @@ function renderCountdown(){
  // Date.now() reads the device's system clock (iPhone when opened on iPhone).
  const now=Date.now();
  if(!current){countdown.hidden=true;return;}
- // All supported V14 intervals divide 8 hours, so UTC and UTC+8 boundaries coincide.
- const nextClose=(Math.floor(now/intervalMs)+1)*intervalMs;
+ // Daily candles/countdown follow Beijing time: 00:00 to the next 00:00 (UTC+8).
+ const BEIJING_OFFSET_MS=8*60*60*1000;
+ const nextClose=intervalMs===TIMEFRAME_MS.D
+  ? (Math.floor((now+BEIJING_OFFSET_MS)/intervalMs)+1)*intervalMs-BEIJING_OFFSET_MS
+  : (Math.floor(now/intervalMs)+1)*intervalMs;
  const remainingMinutes=Math.max(0,Math.ceil((nextClose-now)/60000));
  const hours=Math.floor(remainingMinutes/60),minutes=remainingMinutes%60;
  countdown.textContent=[hours,minutes].map(v=>String(v).padStart(2,"0")).join(":");

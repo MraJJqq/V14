@@ -1,1 +1,5 @@
-export const V14_CONFIG=Object.freeze({app:Object.freeze({name:"VEGAS V14",instrumentCount:11,timeframe:"4H",timeframeSeconds:14400,historyTargetDays:null,marketDataSource:"Gate.io",timeframes:Object.freeze(["15m","30m","1H","4H","8H"])}),visual:Object.freeze({accidentalTextSelection:false})});
+/** V10 Gate runtime configuration. V10_CONFIG is retained as the V10 runtime configuration. */
+export const V10_CONFIG=Object.freeze({
+ app:Object.freeze({name:"VEGAS V14",instrumentCount:11,timeframe:"4H",timeframeSeconds:14_400,historyTargetDays:null,marketDataSource:"Gate"}),
+ visual:Object.freeze({accidentalTextSelection:false})
+});

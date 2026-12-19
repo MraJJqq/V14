@@ -1,10 +1,10 @@
-import { EMA_DEFS } from "./ema-engine.js?v=v9-local-kline-20261202-3";
+import { EMA_DEFS } from "./ema-engine.js?v=v10-local-kline-20261202-3";
 export function sameEmaCandleSeries(current,next,allowLatestOpenChange=false){if(!Array.isArray(current)||!Array.isArray(next)||current.length!==next.length)return false;return current.every((row,index)=>{const candidate=next[index];if(row?.t!==candidate?.t)return false;if(allowLatestOpenChange&&index===current.length-1)return true;return row?.o===candidate?.o&&row?.h===candidate?.h&&row?.l===candidate?.l&&row?.c===candidate?.c&&row?.v===candidate?.v})}
 export function createVegasEmaOverlay({canvas,view=null}={}){
  if(!(canvas instanceof HTMLCanvasElement))throw new TypeError("A canvas element is required");
  const ctx=canvas.getContext("2d",{alpha:true});let candles=[],emas=new Map(),W=0,H=0,dpr=1,currentView=view,raf=0,destroyed=false;
  function ask(){if(!destroyed&&!raf)raf=requestAnimationFrame(draw)}
- function resize(){if(destroyed)return;const nextDpr=Math.min(window.devicePixelRatio||1,2),r=canvas.getBoundingClientRect(),nextW=r.width,nextH=r.height,bw=Math.max(1,Math.round(nextW*nextDpr)),bh=Math.max(1,Math.round(nextH*nextDpr));if(nextW===W&&nextH===H&&nextDpr===dpr&&canvas.width===bw&&canvas.height===bh)return;dpr=nextDpr;W=nextW;H=nextH;if(canvas.width!==bw)canvas.width=bw;if(canvas.height!==bh)canvas.height=bh;ask()}
+ function resize(){if(destroyed)return;dpr=Math.min(window.devicePixelRatio||1,2);const r=canvas.getBoundingClientRect();W=r.width;H=r.height;canvas.width=Math.max(1,Math.round(W*dpr));canvas.height=Math.max(1,Math.round(H*dpr));ask()}
  function getVisibleRange(start,end){
   let min=Infinity,max=-Infinity;
   for(const def of EMA_DEFS){const values=emas.get(def.period);if(!values)continue;const a=Math.max(0,start),b=Math.min(values.length-1,end);for(let i=a;i<=b;i++){const value=values[i];if(Number.isFinite(value)&&value>0){if(value<min)min=value;if(value>max)max=value;}}}
@@ -62,5 +62,5 @@ export function createVegasEmaOverlay({canvas,view=null}={}){
  function setView(next){if(!next||![next.barW,next.right,next.lo,next.hi,next.W,next.H,next.T0,next.B].every(Number.isFinite))return;currentView=next;ask()}
  const observer=new ResizeObserver(resize);observer.observe(canvas);resize();
  function destroy(){if(destroyed)return;destroyed=true;observer.disconnect();if(raf)cancelAnimationFrame(raf);ctx.clearRect(0,0,canvas.width,canvas.height);candles=[];emas.clear();currentView=null}
- return Object.freeze({setCandles,setEmaValues,setView,canReuseCandles,getVisibleRange,renderNow,refreshSize:resize,destroy})
+ return Object.freeze({setCandles,setEmaValues,setView,canReuseCandles,getVisibleRange,renderNow,destroy})
 }

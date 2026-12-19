@@ -26,7 +26,7 @@ measure();addEventListener('resize',function(){measure();render();wake()});addEv
 function wrap(p){return((p+2.5)%5+5)%5-2.5}
 function render(){
   for(var i=0;i<N;i++){
-    var p=wrap((i-pos)*1.25),ap=Math.abs(p),near=Math.max(0,1-ap),el=cards[i];
+    var p=wrap((i-pos)*1),ap=Math.abs(p),near=Math.max(0,1-ap),el=cards[i];
     var fade=ap<2?1:Math.max(0,1-(ap-2)/0.5);
     var s=0.84+0.36*near-0.03*Math.max(0,ap-1);
     el.style.opacity=(1-0.26*ap)*fade;
