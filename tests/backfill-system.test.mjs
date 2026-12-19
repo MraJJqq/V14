@@ -193,7 +193,8 @@ test("resume detects and repairs a completed-cache gap outside the offline windo
  const back=await openBackfillDB(),taskTx=back.transaction(["tasks","staging","locks"],"readwrite");
  taskTx.objectStore("tasks").put({id:key,key,symbol:"SIM_TARGETED_GAP",contract,timeframe:"1H",status:"completed",attempt:0,result:{boundaryReached:true}});
  taskTx.objectStore("locks").clear();await new Promise((resolve,reject)=>{taskTx.oncomplete=resolve;taskTx.onerror=taskTx.onabort=()=>reject(taskTx.error)});back.close();
- const oldFetch=globalThis.fetch;let boundaryAuditRequests=0,targetedRequests=0,latestRequests=0;
+ const oldFetch=globalThis.fetch,previousLocalStorage=globalThis.localStorage,lifecycleValues=new Map();let boundaryAuditRequests=0,targetedRequests=0,latestRequests=0;
+ globalThis.localStorage={getItem:key=>lifecycleValues.get(key)||null,setItem:(key,value)=>lifecycleValues.set(key,String(value)),removeItem:key=>lifecycleValues.delete(key)};
  localStorage.setItem("vegas-v14-backfill-lifecycle-v2",JSON.stringify({backgroundAt:now-60000}));
  globalThis.fetch=async input=>{
   const url=new URL(String(input)),from=Number(url.searchParams.get("from")),to=Number(url.searchParams.get("to"));
@@ -218,7 +219,7 @@ test("resume detects and repairs a completed-cache gap outside the offline windo
   assert.equal(meta.historyBoundaryReached,true);
   assert.equal(meta.historyComplete,true);
  }finally{
-  system.destroy();globalThis.fetch=oldFetch;localStorage.removeItem("vegas-v14-backfill-lifecycle-v2");
+  system.destroy();globalThis.fetch=oldFetch;localStorage.removeItem("vegas-v14-backfill-lifecycle-v2");if(previousLocalStorage===undefined)delete globalThis.localStorage;else globalThis.localStorage=previousLocalStorage;
   const cleanMarket=await openMarketDB();await clearMarketSeries(cleanMarket,[key]);cleanMarket.close();
   const cleanBack=await openBackfillDB(),cleanTx=cleanBack.transaction(["tasks","staging","locks"],"readwrite");
   cleanTx.objectStore("tasks").delete(key);cleanTx.objectStore("locks").delete(key);
