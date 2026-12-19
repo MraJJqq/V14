@@ -865,7 +865,7 @@ test("select paints cached K-lines first and attaches EMA after independent sour
   "selection must not block K-line display on EMA cache latency");
  assert.match(body,/return loadedKey===key/,
   "an empty but committed target snapshot is still a successful selection");
- assert.match(body,/return render\(candles,token,tf,null,false,false\)&&loadedKey===key/,
+ assert.match(body,/return render\(candles,token,tf,null,false,false,sameSelectedSeries\)&&loadedKey===key/,
   "cache read failure must commit same-series or volatile fallback rows");
  assert.match(body,/cachedEmaPromise=readEmaDisplayCacheForSelection[\s\S]*?return null;/,
   "EMA cache failure must not prevent the matching K-line snapshot from being displayed");
