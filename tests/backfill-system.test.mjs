@@ -112,7 +112,8 @@ async function clearMarketSeries(db,keys){
 async function seed(){
  const keys=["15m","30m","1H","4H","8H"].map(tf=>"gate-usdt:SIM_USDT:"+tf),cleanupMarket=await openMarketDB();
  await clearMarketSeries(cleanupMarket,keys);cleanupMarket.close();
- const cleanupBackfill=await openBackfillDB(),cleanupTx=cleanupBackfill.transaction(["tasks","staging"],"readwrite");
+ const cleanupBackfill=await openBackfillDB(),cleanupTx=cleanupBackfill.transaction(["tasks","staging","locks"],"readwrite");
+  cleanupTx.objectStore("locks").clear();
  for(const key of keys){cleanupTx.objectStore("tasks").delete(key);const req=cleanupTx.objectStore("staging").index("series").getAll(key);req.onsuccess=()=>{for(const row of req.result||[])cleanupTx.objectStore("staging").delete(row.id)}}
  await new Promise((resolve,reject)=>{cleanupTx.oncomplete=resolve;cleanupTx.onerror=cleanupTx.onabort=()=>reject(cleanupTx.error)});cleanupBackfill.close();
  const db=await openMarketDB(),tx=db.transaction(["candleRows","emaRows","seriesMeta"],"readwrite");
