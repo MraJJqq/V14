@@ -191,6 +191,6 @@ async function boot(){
   if(!hidden())startSymbolRotation();
  }
 }
-window.V14Kline=Object.freeze({select:selectSymbol,setTimeframe:switchTimeframe,refresh:()=>{const state=controller.state;return maintenance.run("manual-refresh","gate-usdt:"+state.contract+":"+state.timeframe)},exportDiagnostics:async()=>({market:await controller.exportDiagnostics(),backfill:await backfill.exportDiagnostics()}),get state(){return controllerState();},get maintenanceState(){return Object.freeze({backfill:backfill?.state||null,maintenance:maintenance?.state||null});}});
+window.V14Kline=Object.freeze({select:selectSymbol,setTimeframe:switchTimeframe,refresh:()=>{const state=controller.state;return maintenance.run("manual-refresh","gate-usdt:"+state.contract+":"+state.timeframe)},exportDiagnostics:async()=>({market:await controller.exportDiagnostics(),backfill:await backfill.exportDiagnostics()}),get state(){return controllerState();},get maintenanceState(){const b=backfill?.state||{},m=maintenance?.state||{};return Object.freeze({known:true,backfillRunning:!!b.running,backfillRetryPending:!!b.retryPending,maintenanceRunning:!!m.running,maintenancePending:!!m.pendingRun,backfillPaused:!!b.paused,maintenanceSuspended:!!m.suspended,destroyed:!!m.destroyed});}});
 void boot();
 console.info("[VEGAS V14] V13 UI baseline mounted with Gate data source",INSTRUMENTS.length,"instruments",TIMEFRAMES);
