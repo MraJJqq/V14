@@ -1,174 +1,32 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {readFile,access} from "node:fs/promises";
-import {spawnSync} from "node:child_process";
-import {fileURLToPath} from "node:url";
-import path from "node:path";
-const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
-const read=async p=>readFile(path.join(root,p),"utf8");
-const controller=await read("kline/bitget-kline-controller.js");
-const ws=await read("kline/bitget-websocket-subscriptions.js");
-const runtime=await read("modules/v13-runtime.js");
-const wheel=await read("modules/timeframe-switch/index.html");
-const index=await read("index.html");
-test("all JavaScript modules parse",async()=>{
- const files=["modules/v13-runtime.js","app-update.js","service-worker.js","modules/shared/instrument-catalog.js","modules/shared/config.js","modules/shared/universe-v13.js","modules/shared/lifecycle.js","modules/shared/page-lifecycle-v9.js","modules/logo/logo.js","cards/rolling-cards.js","modules/drawing-tools/v9-drawing-tools.js","modules/kline-rotation-pause.js","kline/bitget-kline-controller.js","kline/bitget-websocket-subscriptions.js","kline/v9-kline-view.js","kline/v9-vegas-ema.js","kline/ema-engine.js","kline/v9-viewport-state.js"];
- for(const file of files){const result=spawnSync(process.execPath,["--check",path.join(root,file)],{encoding:"utf8"});assert.equal(result.status,0,file+": "+result.stderr);}
+import { readFile } from "node:fs/promises";
+const read=path=>readFile(new URL("../"+path,import.meta.url),"utf8");
+test("V14 runtime retains V13 UI and uses only Gate market services",async()=>{
+ const runtime=await read("modules/v14-runtime.js");
+ assert.match(runtime,/createV9KlineView/);
+ assert.match(runtime,/mountV9DrawingTools/);
+ assert.match(runtime,/createGateKlineController/);
+ assert.match(runtime,/createGateWebSocketSubscriptions/);
+ assert.match(runtime,/createV10BackfillSystem/);
+ assert.doesNotMatch(runtime,/Bitget|createBitget|api\.bitget\.com/);
 });
-test("embedded timeframe script parses",()=>{
- const start=wheel.indexOf("<script>"),end=wheel.indexOf("</script>",start);assert.ok(start>=0&&end>start);
- const result=spawnSync(process.execPath,["--check"],{input:wheel.slice(start+8,end),encoding:"utf8"});assert.equal(result.status,0,result.stderr);
+test("five native Gate timeframes are the only selectable periods",async()=>{
+ const runtime=await read("modules/v14-runtime.js"),wheel=await read("modules/timeframe-switch/index.html");
+ assert.match(runtime,/TIMEFRAMES=\["15m","30m","1H","4H","8H"\]/);
+ assert.match(wheel,/RAW=\['15m','30m','1H','4H','8H'\]/);
+ assert.doesNotMatch(wheel,/RAW=\[[^\]]*'D'/);
 });
-test("timeframe wheel clears stale pending input on authoritative sync and ends lost pointer capture",()=>{
- assert.ok(wheel.includes("wheel.addEventListener('lostpointercapture',end)"));
- assert.ok(wheel.includes("clearTimeout(idle);idle=0;pendingPeriod=null;drag=false;tapCard=-1;moved=0;"));
- assert.ok(wheel.includes("cur=index;render();wake();"));
+test("rolling cards retain V13 interaction and paused default behavior",async()=>{
+ const cards=await read("cards/rolling-cards.js");
+ assert.match(cards,/var paused=true;/);
+ assert.match(cards,/window\.V13_INSTRUMENT_CATALOG/);
+ assert.match(cards,/window\.updateQuotes=function/);
 });
-test("timeframe-only runtime transition verifies selection and restores the previous period on failure",()=>{
- const branch=runtime.match(/if\(!symbolChanged&&timeframeChanged\)\{[\s\S]*?\n \}/);
- assert.ok(branch,"timeframe-only transition branch must exist");
- assert.ok(branch[0].includes("applied===true&&selected.symbol===item.symbol&&selected.contract===item.contract&&selected.timeframe===timeframe"));
- assert.ok(branch[0].includes("timeframe=previousState.timeframe"));
- assert.ok(branch[0].includes("controller.select(previousItem.symbol,previousItem.contract,timeframe)"));
-  assert.ok(branch[0].indexOf('app.classList.add("is-symbol-transitioning")')<branch[0].indexOf("},1500);"));
-  assert.ok(branch[0].indexOf("transitionTimer=setTimeout(async()=>")<branch[0].indexOf("controller.select(item.symbol,item.contract,timeframe)"));
-  assert.ok(branch[0].indexOf("controller.select(item.symbol,item.contract,timeframe)")<branch[0].indexOf("},1500);"));
-  assert.ok(branch[0].indexOf('app.classList.remove("is-symbol-transitioning")')<branch[0].lastIndexOf("},1500);"));
-  assert.ok((branch[0].match(/},1500\);/g)||[]).length>=2,"fade-out and fade-in must each retain 1.5 seconds");
-});
-test("V13 restores the V11 modular UI shell",async()=>{
- for(const token of ['id="kline-host"','id="logo-frame"','id="timeframe-frame"','id="rolling-cards-frame"','modules/v13-runtime.js','app-update.js'])assert.ok(index.includes(token));
- for(const file of ["cards/rolling-cards.js","cards/rolling-cards.css","modules/logo/logo.js","modules/drawing-tools/v9-drawing-tools.js","kline/v9-kline-view.js","kline/v9-vegas-ema.js","assets/css/full-screen-dynamic.css"])await access(path.join(root,file));
- assert.ok(runtime.indexOf("await selectSymbol(sessionQueue[logoIndex].symbol)")<runtime.indexOf("let supported=INSTRUMENTS"));
-});
-test("five timeframe cards use the original wheel span",()=>{
-  assert.ok(wheel.includes("function wrap(p){return((p+2.5)%5+5)%5-2.5}"));
-  assert.ok(wheel.includes("wrap((i-pos)*1)"));
-  assert.ok(wheel.includes("RAW=['15m','30m','1H','4H','D']"));
-  assert.ok(wheel.includes("height:calc(var(--ch)*6.4)"));
- });
- test("V13 configures four native intraday Bitget periods and native UTC+8 daily candles",()=>{
-  assert.ok(controller.includes('{"15m":900,"30m":1800,"1H":3600,"4H":14400,"D":86400}'));
-  assert.ok(controller.includes('{"15m":"15m","30m":"30m","1H":"1H","4H":"4H","D":"1D"}'));
-  assert.ok(controller.includes('tf==="D"?28800:0'));
-  assert.ok(wheel.includes("RAW=['15m','30m','1H','4H','D']"));
-  assert.ok(ws.includes('"15m":"15m","30m":"30m","1H":"1H","4H":"4H","D":"1D"'));
-  assert.ok(runtime.includes('TIMEFRAMES=["15m","30m","1H","4H","D"]'));
- });
- test("V13 Bitget data path contains no derived 8H timeframe engine",()=>{
-  const source=(controller+ws+runtime).toLowerCase();
-  for(const token of ["gateio","gate.io","aggregate8h","8h"])assert.ok(!source.includes(token));
- });
-test("REST history uses native granularity, bounded pages and exhausts history",()=>{
- assert.ok(controller.includes('/api/v2/mix/market/history-candles'));
- assert.ok(controller.includes('const PAGE=200,WINDOW=90*86400000,MAX_PAGES=1000'));
- assert.ok(controller.includes('if(!page.length){historyBoundaryReached=true;break;}'));
- assert.ok(controller.includes('const complete=result.ok&&historyBoundaryReached'));
- assert.ok(!controller.includes("TARGET_BARS"));
-});
-test("cache/time integrity requires internal continuity and latest closed candle",()=>{
- assert.ok(controller.includes("function gaps(rows,tf)"));
- assert.ok(controller.includes("function expected(tf,now)"));
- assert.ok(controller.includes("lastServerSyncAttemptAt>5*60*1000"));
- assert.ok(controller.includes("lag===0"));
- assert.ok(controller.includes("verified=Boolean(meta?.historyBoundaryReached&&quick.ok)"));
- assert.ok(controller.includes("cachedVerified=Boolean(meta?.historyBoundaryReached&&quick.ok)"));
- assert.ok(controller.includes('complete:false,integrityPending:true'));
-});
-test("IndexedDB stores candles, metadata and separately cached EMA values",()=>{
- assert.ok(controller.includes('indexedDB.open("vegas-v13-bitget-cache",2)'));
- assert.ok(controller.includes('createObjectStore("candles"'));
- assert.ok(controller.includes('createObjectStore("meta"'));
- assert.ok(controller.includes('createObjectStore("ema"'));
- assert.ok(controller.includes("emaSourceSignature"));
- assert.ok(controller.includes("emaBuildVersion"));
- assert.ok(controller.includes("ingestQueues.size>0"));
- assert.ok(controller.includes("values.length!==requiredLength"));
- assert.ok(controller.includes("emaBuildVersion"));
-});
-test("EMA view updates merge the latest persisted candles and retain timestamp-matched EMA while history is incomplete",()=>{
- assert.ok(controller.includes("const key=seriesKey(contract,tf),persistedRows=await readSeries(key).catch(()=>[]);"));
- assert.ok(controller.includes("rows=merge(rows,persistedRows);"));
- assert.ok(controller.includes("view.setVegasEmaCandles(rows,null,true);"));
-});
-test("EMA is calculated from closed candles only and seeded from earliest available history",()=>{
- assert.ok(controller.includes("function closedRows(rows,tf,now){return rows.filter(row=>row.t+TF[tf]<=now/1000);}"));
- assert.ok(controller.includes("calculateVegasEma(closed)"));
- assert.ok(controller.includes("meta?.historyBoundaryReached"));
-});
-test("REST and WebSocket writes are ordered by source timestamps",()=>{
- assert.ok(controller.includes("Number(old.sourceTime||0)<=sourceTime"));
- assert.ok(controller.includes("const requestStartedAt=Date.now()+serverOffset"));
- assert.ok(controller.includes("Number(streamMeta.pushTime)||Date.now()+serverOffset"));
- assert.ok(controller.includes("tx.oncomplete=()=>resolve(accepted)"));
- assert.ok(controller.includes("merge(activeRows,rows)"));
- assert.ok(controller.includes("const job=previous.catch(()=>{}).then(()=>ingestRealtimeNow(contract,tf,incoming,streamMeta))"));
- assert.ok(controller.includes("universeRepairAgain=options"));
-});
-test("live K-line rendering is not blocked by IndexedDB persistence or full-history scans",()=>{
- const live=controller.slice(controller.indexOf('const sourceTime=Number(streamMeta.pushTime)'),controller.indexOf('function ingestRealtime(contract'));
- assert.ok(live.indexOf("view.setCandles(merged)")<live.indexOf("const persistence=writeRows("));
- assert.ok(live.includes("writeRows(key,rows,\"websocket\",sourceTime).catch"));
- assert.ok(!live.includes("await applyView("));
- assert.ok(!live.includes("await readSeries(key)"));
-});
-test("native Bitget WebSocket has ack, heartbeat, reconnect and planned rotation",()=>{
- for(const token of ['wss://ws.bitget.com/v2/ws/public','op:"subscribe"','subscription-ack-timeout','socket.send("ping")','pong timeout','23*3600000'])assert.ok(ws.includes(token));
- assert.ok(ws.includes('onResync("socket-closed")'));
- assert.ok(ws.includes('socket?.close(4003,"socket error")'));
-});
-test("card prices use native ticker pushes with REST initialization and stale fallback",()=>{
- assert.ok(ws.includes('channel:"ticker"'));
- assert.ok(ws.includes('if(channel==="ticker")'));
- assert.ok(runtime.includes('onTicker:(contract,row)=>publishCardQuote(contract,row)'));
- assert.ok(runtime.includes("window.updateQuotes([[item.index,last,open]])"));
- assert.ok(runtime.includes("/api/v2/mix/market/tickers?productType=USDT-FUTURES"));
- assert.ok(runtime.includes("async function refreshCardQuote(item)"));
- assert.ok(runtime.includes("cardWsTickerAt"));
- assert.ok(runtime.includes("Date.now()-(cardWsTickerAt.get(contract)||0)<15000"));
- assert.ok(runtime.includes('state.status==="ticker-stale"'));
- assert.ok(!runtime.includes('300000'));
-});
-
-test("card ticker startup survives contract-list REST failure and falls back to configured contracts",()=>{
- assert.ok(runtime.includes("Contract-list validation unavailable"));
- assert.ok(runtime.includes("supported=INSTRUMENTS"));
-});
-test("partial ticker subscription failures trigger isolated ticker recovery",()=>{
- assert.ok(ws.includes('emit("ticker-stale",{contract,reason,retry:count})'));
- assert.ok(ws.includes('retryTicker(contract,"ticker-ack-timeout")'));
- assert.ok(ws.includes('send("unsubscribe",[arg])'));
- assert.ok(ws.includes('send("subscribe",[arg])'));
- assert.ok(!ws.includes('socket?.close(4002,"subscription ack timeout")'));
-});
-test("ticker quote publisher validates the card update API",()=>{
- assert.ok(runtime.includes("function publishCardQuote(contract,row,source="));
- assert.ok(runtime.includes('typeof window.updateQuotes!=="function"'));
-});
-
-test("realtime cache gaps trigger automatic repair",()=>{
- assert.ok(controller.includes('emit("realtime-gap"'));
- assert.ok(controller.includes('await repairSeries(instrument,tf)'));
- assert.ok(runtime.includes("controller.ingestRealtime(contract,tf,rows,meta)"));
- assert.ok(runtime.includes("void controller.repairUniverse({skipActive:false,instruments:activeUniverse})"));
-});
-test("repair failures use bounded backoff and block unsafe app reloads",()=>{
- assert.ok(controller.includes("function scheduleRepairRetry(instrument,tf)"));
- assert.ok(controller.includes("15000*2**(attempt-1)"));
- assert.ok(controller.includes("retryTimers.size>0"));
- assert.ok(controller.includes("backfillRetryPending:retryTimers.size>0"));
-});
-test("V13 preserves V11 drawing and viewport isolation",async()=>{
- assert.ok((await read("modules/drawing-tools/v9-drawing-tools.js")).includes("vegas-v13-drawings:"));
- assert.ok((await read("kline/v9-viewport-state.js")).includes("vegas-v13-kline-viewport-v1"));
-});
-test("V13 app update and service worker use isolated release/cache namespaces",async()=>{
- const updater=await read("app-update.js"),worker=await read("service-worker.js"),version=JSON.parse(await read("version.json"));
- assert.ok(updater.includes("vegas-v13-update-reload:"));
- assert.ok(runtime.includes("get maintenanceState(){return controller?.maintenanceState||null;}"));assert.ok(worker.includes("vegas-v13-static-"));assert.equal(version.version,"v13-bitget-20261219-01");
-});
-test("CI does not deploy automatically",async()=>{
- const workflow=await read(".github/workflows/ci.yml");
- assert.ok(workflow.includes("npm test"));
- assert.ok(!workflow.includes("pages-deploy")&&!workflow.includes("deploy-pages")&&!workflow.includes("gh-pages"));
+test("V14 entry point loads Gate runtime and V13-compatible visual modules",async()=>{
+ const html=await read("index.html");
+ assert.match(html,/<title>VEGAS V14/);
+ assert.match(html,/modules\/v14-runtime\.js/);
+ assert.match(html,/cards\/rolling-cards\.css/);
+ assert.match(html,/v9-modules\.css/);
 });

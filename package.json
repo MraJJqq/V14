@@ -1,9 +1,7 @@
 {
-  "name": "vegas-v13-bitget",
-  "version": "13.0.0",
+  "name": "vegas-v14-gate",
+  "version": "14.0.0",
   "private": true,
   "type": "module",
-  "scripts": {
-    "test": "node --test tests/*.test.mjs"
-  }
+  "scripts": { "test": "node --test tests/*.test.mjs" }
 }
