@@ -12,9 +12,17 @@ export function createKlineMaintenanceCoordinator({controller,backfill,isHidden=
     pendingRun=true;
     if(priority(reason)>priority(pendingReason))pendingReason=reason;
     if(targetKey===null||targetKey===undefined){pendingFullScan=true;pendingTargetKeys.clear();return}
-    if(!pendingFullScan){pendingTargetKeys.add(targetKey);if(pendingTargetKeys.size>1){pendingFullScan=true;pendingTargetKeys.clear()}}
+    if(!pendingFullScan)pendingTargetKeys.add(targetKey);
   }
-  function takePending(){const next={reason:pendingReason,targetKey:pendingFullScan?null:(pendingTargetKeys.values().next().value??null)};clearPending();return next}
+  function takePending(){
+    if(pendingFullScan){const next={reason:pendingReason,targetKey:null};clearPending();return next}
+    const targetKey=pendingTargetKeys.values().next().value??null;
+    if(targetKey!==null)pendingTargetKeys.delete(targetKey);
+    const next={reason:pendingReason,targetKey};
+    pendingRun=pendingTargetKeys.size>0;
+    if(!pendingRun)pendingReason="scheduled";
+    return next;
+  }
 
   async function executeCycle(reason,resuming=false,epoch=lifecycleEpoch,targetKey=null) {
     if(!canRun()||epoch!==lifecycleEpoch)return {skipped:true,reason:"not-active"};
