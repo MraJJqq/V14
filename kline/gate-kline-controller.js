@@ -822,11 +822,14 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
   if(!normalized.length)return false;
   const receivedAt=sourceTimestamp(),incoming=normalized.map(row=>({...row,_wsReceivedAt:receivedAt}));
   const key=keyOf(nextContract,tf);
-  // Stage the incoming rows; K-line and EMA are painted together after the
-  // persisted EMA update has completed for this exact candle snapshot.
   if(contract===nextContract&&timeframe===tf){
    candles=loadedKey===key?retainActiveRows(nextContract,tf,merge(candles,incoming)):merge(incoming);
    loadedKey=key;
+   // Match V13's live-update contract: paint the incoming K-line immediately.
+   // IndexedDB persistence and EMA advancement continue asynchronously below;
+   // neither storage latency nor EMA work may delay the live candle display.
+   const displayRows=normalize(candles,tf);
+   frame?.contentWindow?.setCandles?.(displayRows,{preserveViewport:true});
   }
   scheduleWrite(key,incoming,false,"websocket-global-update");
   return true;
