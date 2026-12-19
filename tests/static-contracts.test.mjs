@@ -76,3 +76,13 @@ test("V14 Gate history boundary proof requires two empty windows and two rounds 
  const invalid=make("15m");invalid.confirmationRounds=1;
  assert.equal(isValidHistoryBoundaryProof(invalid),false);
 });
+
+test("V14 WebSocket resync is latest-only and delegates detected gaps to persistent backfill",async()=>{
+ const controller=await read("kline/gate-kline-controller.js"),runtime=await read("modules/v14-runtime.js");
+ const match=controller.match(/async function resyncLatest\(\)\{([\s\S]*?)\n \}/);
+ assert.ok(match,"explicit latest-only resync function exists");
+ assert.match(match[1],/fetchLatest/);
+ assert.doesNotMatch(match[1],/repairSeries\(/);
+ assert.match(match[1],/latest-resync-repair-needed/);
+ assert.match(runtime,/backfill\.requestRepair\(state\.symbol,state\.timeframe\)/);
+});

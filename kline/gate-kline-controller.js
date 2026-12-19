@@ -341,7 +341,25 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   ingestQueues.set(key,job);
   return job.finally(()=>{if(ingestQueues.get(key)===job)ingestQueues.delete(key);});
  }
- async function resyncLatest(){const item=instruments.find(x=>x.symbol===current.symbol);if(item&&current.timeframe)return repairSeries(item,current.timeframe);}
+ async function resyncLatest(){
+  const item=instruments.find(x=>x.symbol===current.symbol),tf=current.timeframe;
+  if(!item||!tf||destroyed)return null;
+  const key=seriesKey(contractOf(item),tf),token=selectionToken;
+  await refreshServerTimeIfStale();
+  const requestStartedAt=Date.now()+serverOffset;
+  const latest=await retry(()=>fetchLatest(contractOf(item),tf));
+  if(latest.length)await writeRows(key,latest,"rest-resync-latest",requestStartedAt);
+  const rows=await readSeries(key),meta=await readMeta(key);
+  lastBySeries.set(key,rows.at(-1)?.t??0);
+  const check=integrity(rows,tf,Date.now()+serverOffset);
+  const proofValid=Boolean(meta?.historyBoundaryReached&&isValidHistoryBoundaryProof(meta.historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:rows[0]?.t??null,status:meta.historyBoundaryStatus}));
+  if(token===selectionToken&&current.symbol===item.symbol&&current.contract===contractOf(item)&&current.timeframe===tf){
+   await applyView(rows,meta,proofValid&&check.ok,token,item.symbol,contractOf(item),tf);
+  }
+  const needsRepair=!check.ok||!proofValid;
+  if(needsRepair)emit("latest-resync-repair-needed",{symbol:item.symbol,timeframe:tf,gaps:check.gaps.length,misaligned:check.misaligned,latest:check.latest,expected:check.expected,historyProof:proofValid});
+  return {symbol:item.symbol,timeframe:tf,needsRepair,count:rows.length};
+ }
  function repairUniverse(options={skipActive:true,instruments}){
   if(universeRepairPromise){if(options.skipActive===false)universeRepairAgain=options;return universeRepairPromise;}
   const job=(async()=>{let next=options;do{for(const item of next.instruments||instruments){for(const tf of LABELS){if(destroyed||isHidden())return;if(next.skipActive!==false&&item.symbol===current.symbol&&tf===current.timeframe)continue;try{await repairSeries(item,tf);}catch(error){console.warn("[V13 Gate background repair]",item.symbol,tf,error);}await delay(120);}}next=universeRepairAgain;universeRepairAgain=null;}while(next&&!destroyed&&!isHidden());})().finally(()=>{if(universeRepairPromise===job)universeRepairPromise=null;});
