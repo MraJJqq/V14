@@ -19,6 +19,7 @@ test("historical completion requires a series-bound proof anchored to the actual
  assert.equal(isVerifiedHistoryBoundary({...meta,historyBoundaryProof:{...proof,timeframe:"1H"}},key,[candle(oldest)],tf),false);
  assert.equal(isVerifiedHistoryBoundary({historyBoundaryReached:true,historyBoundaryStatus:proof.method},key,[candle(oldest)],tf),false);
 });
+const hour=3600;
 const candle = (t, close=101) => [t, 5, close, close+2, close-2, close-1];
 test("sparse historical Gate response is repaired by fetching the exact missing candle", async()=>{
  const start=Date.UTC(2026,11,1)/1000,rows=[
