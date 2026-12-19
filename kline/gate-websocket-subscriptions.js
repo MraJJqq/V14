@@ -173,6 +173,12 @@ export function createGateWebSocketSubscriptions({
    }
    if(message.event==="error"){onState({status:"websocket-server-error",error:message.error||message.result||message});try{ws.close()}catch(_){}return}
    if(message.channel===TICKER_CHANNEL&&message.event==="update"&&Array.isArray(message.result)){
+    if(!tickerAcknowledged){
+     tickerAcknowledged=true;
+     if(tickerAckTimer){clearTimeoutImpl(tickerAckTimer);tickerAckTimer=0}
+     if(tickerRetryBatchTimer){clearTimeoutImpl(tickerRetryBatchTimer);tickerRetryBatchTimer=0}
+     onState({status:"websocket-ticker-subscription-ready",contracts:tickerContracts.length,confirmedByUpdate:true});
+    }
     for(const row of message.result){
      const contract=String(row?.contract||"");if(!tickerContractSet.has(contract))continue;
      const pushTime=Number(row.t)||Number(message.time_ms)||Number(message.time)*1000||Date.now(),key=contract+"|ticker",previous=lastPush.get(key)||0;
