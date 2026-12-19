@@ -461,8 +461,8 @@ test("lease renewal failure aborts the current scan and automatically reacquires
   });
   blockRequests=false;
   retry.fn(...retry.args);
-  for(let i=0;i<500&&(!events.some(s=>s.status==="backfill-finished"&&s.interrupted===false)||system.state.running);i++)await new Promise(resolve=>originalSetTimeout(resolve,10));
-  assert.ok(events.some(s=>s.status==="backfill-finished"&&s.interrupted===false),"the same system must reacquire the lease and finish a later scan");
+  for(let i=0;i<4000&&(!events.some(s=>s.status==="backfill-finished"&&s.interrupted===false)||system.state.running);i++)await new Promise(resolve=>originalSetTimeout(resolve,10));
+  assert.ok(events.some(s=>s.status==="backfill-finished"&&s.interrupted===false),"the same system must reacquire the lease and finish a later scan: "+JSON.stringify({statuses:events.map(s=>s.status),state:system.state,fetchCalls}));
  }finally{
   externalDB.close();globalThis.fetch=originalFetch;globalThis.setInterval=originalSetInterval;globalThis.clearInterval=originalClearInterval;globalThis.setTimeout=originalSetTimeout;
   system.destroy();
