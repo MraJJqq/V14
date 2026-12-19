@@ -285,7 +285,17 @@ export function buildIncrementalRealtimeEmaTail(rows,priorValues,tf,now=Date.now
 async function ensureEmaSeries(key,rows,db,snapshot=null){
  if(!Array.isArray(rows)||!rows.length||!db)return false;
  const tf=key.slice(key.lastIndexOf(":")+1);
- const cached=await readEmaSeries(key,rows,db,true);if(cached)return cached;
+ const cached=await readEmaSeries(key,rows,db,true);
+ if(cached){
+  await new Promise((resolve,reject)=>{
+   let tx;try{tx=db.transaction([META_STORE],"readwrite")}catch(error){reject(error);return}
+   const store=tx.objectStore(META_STORE),req=store.get("ema|"+key);
+   req.onsuccess=()=>{const meta=req.result;if(meta&&meta.version===EMA_VERSION&&meta.valid===true&&hasCurrentEmaPeriods(meta)&&meta.candleCount===rows.length&&isEmaCacheMetadataCompatible(meta,rows,tf))store.put({...meta,values:cached,updatedAt:Date.now()})};
+   req.onerror=()=>{try{tx.abort()}catch(_){}};
+   tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(tx.error||new Error("EMA display snapshot persistence failed"));
+  });
+  return cached;
+ }
  if(!isEmaLocalSourceReady(snapshot,rows,tf))return false;
  return new Promise((resolve,reject)=>{
   let tx;try{tx=db.transaction([EMA_STORE,META_STORE],"readwrite")}catch(error){reject(error);return}
@@ -478,7 +488,6 @@ async function updateLatestEma(key,rows,db,snapshot=null){
      }else if(record["e"+period]!==null){full();return}
      output["e"+period]=Number.isFinite(value)?value:null;
     }
-    output.valueSignature=emaRecordSignature(output);
     const nextValues=Object.fromEntries(periods.map(period=>{const values=meta.values[String(period)].slice();values.push(output["e"+period]);return [String(period),values]}));
     output.valueSignature=emaRecordSignature(output);
     store.put(output);metaStore.put({...meta,id:"ema|"+key,valid:true,candleCount:rows.length,newestTimestamp:last.t,newestClose:last.c,newestCandleSnapshot:candleSnapshot(last),values:nextValues,sourceSignature,closedSourceSignature:closedSignature,updatedAt:Date.now()});
