@@ -974,3 +974,13 @@ test("pending K-line writes are journaled and restored after controller restart"
   assert.match(source, /pending-kline-journal-write-failed/);
   assert.match(source, /pending-kline-journal-restore-failed/);
 });
+
+test("EMA display cache validates every persisted EMA row before returning values",async()=>{
+ const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
+ const start=source.indexOf("async function readEmaDisplayCache(key,rows,db){");
+ const end=source.indexOf("function sameEmaValues(",start);
+ assert.ok(start>=0&&end>start,"EMA display cache reader must exist");
+ const reader=source.slice(start,end);
+ assert.match(reader,/return readEmaSeries\(key,rows,db\)/);
+ assert.doesNotMatch(reader,/meta\.values/,"unverified compact metadata arrays must not be painted");
+});
