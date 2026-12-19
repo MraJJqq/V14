@@ -1,6 +1,6 @@
-import{createVegasEmaOverlay}from"./v10-vegas-ema.js?v=v10-ema-stale-while-revalidate-20261210-1";
-import{VIEWPORT_STORAGE_KEY,captureViewportState,normalizeViewportState,migrateLegacyViewportState,resolveViewportRight}from"./v10-viewport-state.js?v=v10-viewport-anchor-20261203-1";
-export function createV10KlineView({host,onInteractionChange=()=>{}}){
+import{createVegasEmaOverlay}from"./v9-vegas-ema.js?v=v11-viewport-smooth-20261215-01";
+import{VIEWPORT_STORAGE_KEY,captureViewportState,normalizeViewportState,migrateLegacyViewportState,resolveViewportRight}from"./v9-viewport-state.js?v=v9-viewport-anchor-20261203-1";
+export function createV9KlineView({host,onInteractionChange=()=>{}}){
 if(!host)throw new TypeError("K-line host element is required");
 const abort=new AbortController(),{signal}=abort,canvas=document.createElement("canvas");
 canvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;display:block;z-index:0;background:transparent;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none";host.appendChild(canvas);
@@ -18,7 +18,7 @@ function persistViewport(){if(viewportSaveTimer){clearTimeout(viewportSaveTimer)
 function saveViewport(){const next=captureViewportState(C,right,barW);if(!next)return;viewportState=next;if(viewportSaveTimer)return;viewportSaveTimer=setTimeout(()=>{viewportSaveTimer=0;persistViewport()},150)}
 function migrateLegacyViewportKey(key){if(viewportKeyInitialized||typeof key!=="string"||!key)return;try{const legacy=normalizeViewportState(JSON.parse(localStorage.getItem("vegas-v6-viewport:"+key)||"null"));if(legacy){viewportState=legacy;localStorage.setItem(VIEWPORT_STORAGE_KEY,JSON.stringify(legacy));viewportKeyInitialized=true;}}catch(_){}}
 function ask(){if(!raf&&!destroyed)raf=requestAnimationFrame(loop)}
-function resize(){if(destroyed)return;if(P.size||pinch)resetInteraction();dpr=Math.min(window.devicePixelRatio||1,2);const r=host.getBoundingClientRect();W=r.width;H=r.height;setRight(right);canvas.width=Math.max(1,Math.round(W*dpr));canvas.height=Math.max(1,Math.round(H*dpr));ask()}
+function resize(){if(destroyed)return;const nextDpr=Math.min(window.devicePixelRatio||1,2),r=host.getBoundingClientRect(),nextW=r.width,nextH=r.height,bw=Math.max(1,Math.round(nextW*nextDpr)),bh=Math.max(1,Math.round(nextH*nextDpr));if(nextW===W&&nextH===H&&nextDpr===dpr&&canvas.width===bw&&canvas.height===bh){overlay.refreshSize();return;}if(P.size||pinch)resetInteraction();dpr=nextDpr;W=nextW;H=nextH;setRight(right);if(canvas.width!==bw)canvas.width=bw;if(canvas.height!==bh)canvas.height=bh;overlay.refreshSize();ask()}
 function yOf(p){return T0+(Math.log(hi)-Math.log(p))/(Math.log(hi)-Math.log(lo))*(H-T0-B)}
 function draw(i0,i1){ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);let bw=Math.max(1,Math.round(barW*.7));if(bw>2&&bw%2===0)bw--;const fu=new Path2D(),fd=new Path2D(),su=new Path2D(),sd=new Path2D();for(let i=i0;i<=i1;i++){const c=C[i],up=c.c>=c.o,F=up?fu:fd,S=up?su:sd,x=xOf(i),yh=yOf(c.h),yl=yOf(c.l),yo=yOf(c.o),yc=yOf(c.c),top=Math.min(yo,yc),bot=Math.max(yo,yc),wx=Math.round(x-.5);if(c.c>=c.o&&bw>=3&&bot-top>2){F.rect(wx,yh,1,Math.max(0,top-yh));F.rect(wx,bot,1,Math.max(0,yl-bot));S.rect(Math.round(x-bw/2)+.5,Math.round(top)+.5,bw-1,Math.round(bot-top)-1)}else{F.rect(wx,yh,1,Math.max(1,yl-yh));if(barW>=3)F.rect(Math.round(x-bw/2),top,bw,Math.max(1,bot-top))}}ctx.fillStyle="#22b07d";ctx.fill(fu);ctx.fillStyle="#e5484d";ctx.fill(fd);ctx.lineWidth=1;ctx.strokeStyle="#22b07d";ctx.stroke(su);ctx.strokeStyle="#e5484d";ctx.stroke(sd)}
 function viewport(){return Object.freeze({barW,right,lo,hi,W,H,T0,B,rightGap:0})}
@@ -53,8 +53,8 @@ function setHistoryStatus(symbol,count,complete,state,error,timeframe="4H"){
  const status=state||(complete?(count>=676?"ready":"exchange-history-exhausted"):"incomplete");
  host.dataset.emaHistoryStatus=status;host.dataset.emaHistorySymbol=symbol;host.dataset.emaHistoryCount=String(count);
  host.dataset.emaAvailablePeriods=[12,36,43,144,169,576,676].filter(period=>count>=period).join(",");
- if(status==="exchange-history-exhausted")console.warn("[VEGAS V10] "+symbol+" exchange history exhausted at "+count+" "+timeframe+" candles; available EMA periods: "+host.dataset.emaAvailablePeriods);
- if(status==="request-failed")console.warn("[VEGAS V10] "+symbol+" history request failed; retained "+count+" cached/latest "+timeframe+" candles.",error||"");
+ if(status==="exchange-history-exhausted")console.warn("[VEGAS V9] "+symbol+" exchange history exhausted at "+count+" "+timeframe+" candles; available EMA periods: "+host.dataset.emaAvailablePeriods);
+ if(status==="request-failed")console.warn("[VEGAS V9] "+symbol+" history request failed; retained "+count+" cached/latest "+timeframe+" candles.",error||"");
 }
 function destroy(){if(destroyed)return;resetInteraction();persistViewport();destroyed=true;if(orientationFrame)cancelAnimationFrame(orientationFrame);orientationFrame=0;abort.abort();observer.disconnect();if(raf)cancelAnimationFrame(raf);overlay.destroy();canvas.remove();overlayCanvas.remove();C=[]}
 host.classList.add("is-ready");return Object.freeze({setCandles,setVegasEmaCandles,setVegasEmaValues,setHistoryStatus,migrateLegacyViewportKey,destroy})

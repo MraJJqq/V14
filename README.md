@@ -1,41 +1,27 @@
-# VEGAS V14
+# VEGAS V13 · Bitget
 
-独立重建的Vegas V14 Gate行情网页。源码与素材基线来自 [MraJJqq/Media](https://github.com/MraJJqq/Media)。
+V13 is an isolated deployment line created from the V12 Bitget-native baseline. V12 remains unchanged.
 
-## 五层最终架构
+## Market contract
+- 11 configured instruments; contract availability is checked against Bitget USDT-FUTURES.
+- Native intervals only: 1H, 4H, 6H and 1D. No synthetic interval aggregation.
+- REST is used for history bootstrap and repair. WebSocket is used for live candles and ticker quotes.
+- IndexedDB, local storage, service-worker cache and drawing/viewport state use V13-only namespaces.
 
-1. **数据层**：Gate 实时订阅 + 独立历史补齐。
-2. **缓存层**：统一 K 线缓存 + EMA 独立缓存。
-3. **显示层**：K 线、EMA 独立读取、独立显示，互不等待。
-4. **维护层**：必要的后台缺口修复和生命周期管理。
-5. **交互层**：保留轮播、手势、周期切换、绘图和动画。
+## Runtime layers
+1. **Application coordinator** — modules/v13-runtime.js; owns app lifecycle, symbol/timeframe transitions and coordination.
+2. **Market transport** — kline/bitget-websocket-subscriptions.js; manages native subscriptions, ticker feed, acknowledgements, heartbeat and reconnect.
+3. **Series controller** — kline/bitget-kline-controller.js; owns REST history, IndexedDB, cache-first selection, integrity checks and repair retries.
+4. **Calculation** — kline/ema-engine.js; calculates EMA from closed candles; the controller owns EMA cache validation.
+5. **Rendering** — kline/v9-kline-view.js, kline/v9-vegas-ema.js; owns chart and overlay rendering independently of transport.
+6. **UI modules** — cards, Logo, timeframe wheel, drawing tools and responsive shell.
 
-## 保留的界面系统
+The coordinator remains the main integration point; the data controller, transport, EMA calculation and chart rendering are separate modules. This V13 pass isolates storage/release namespaces and deployment without rewriting verified rendering behavior.
 
-- Logo、背景、11 张行情卡片。
-- K 线与 EMA 独立绘制层。
-- 周期选择与视窗拖动、缩放、最新端定位和状态恢复。
-- 全屏动态适配、PWA 和 Service Worker。
+## Run and validate
+- Serve index.html over localhost or HTTPS.
+- Node.js 22+: npm test.
+- GitHub Actions runs deterministic/static tests before publishing GitHub Pages.
+- Live Bitget contract availability, real browser rendering and long-running WebSocket recovery still require runtime observation; CI cannot prove exchange/network behavior.
 
-全屏适配、Gate访问、IndexedDB、生命周期和页面协调属于各层共享的基础设施，不另建平行数据链。
-
-## 数据约束
-
-- Gate USDT永续，11个品种，五个周期：15m、30m、1H、4H、8H。
-- 15m、30m、1H、4H、8H全部使用Gate原生WebSocket实时订阅。
-- 历史分页获取交易所实际可提供的全部历史；单次REST请求最多2,000根，不设置总根数或年限上限。
-- EMA参数：12、36、43、144、169、576、676。
-- K线和EMA独立读取、独立绘制，共享时间索引与视窗坐标。
-- 缓存优先；验证、重算、历史补齐均在后台，不阻塞前台显示。
-- 不补造数据、不插值、不平移时间戳。
-- IndexedDB不可用时不误报历史完成。
-
-## 运行架构
-
-唯一K线数据输入为实时订阅和独立历史补齐，两者写入统一K线缓存。EMA由缓存K线独立计算并写入EMA缓存。禁止额外K线定时巡检、第二套历史队列和重复REST轮询。
-
-具体触发规则、数据流和验收标准见 [OPERATING-FLOWS.md](./OPERATING-FLOWS.md)。
-
-## 验证与部署
-
-CI运行现有Node测试和静态资源校验；GitHub Pages仅从main分支部署。
+V13 has its own IndexedDB database (vegas-v13-bitget-cache), service-worker cache (vegas-v13-static-*), selected-timeframe keys and drawing/viewport keys.
