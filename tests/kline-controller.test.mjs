@@ -850,7 +850,7 @@ test("select paints cached K-lines first and attaches EMA after independent sour
  assert.ok(start>=0&&end>start,"controller select implementation must be present");
  const body=source.slice(start,end);
  const cacheRead=body.indexOf("const cached=await read(key)");
- const firstKPaint=body.indexOf("render(candles,token,tf,null,false,false)");
+ const firstKPaint=body.indexOf("render(candles,token,tf,null,false,false,sameSelectedSeries)");
  const emaAwait=body.indexOf("const cachedEmaPayload=await cachedEmaPromise");
  const backgroundPaint=body.indexOf("render(candles,token,tf,displayEma,false,true)");
  assert.match(body,/const cachedEmaPromise=readEmaDisplayCacheForSelection\(key,\{getDB,getHotSeries\}\)/);
