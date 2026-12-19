@@ -69,7 +69,7 @@ test("all seven EMA periods use SMA seed and the standard recursive EMA formula"
 
 test("shorter EMA periods are not blocked by the longest configured period", async () => {
   const source = await readFile(new URL("../kline/gate-kline-controller.js", import.meta.url), "utf8");
-  const readiness = source.match(/export function isEmaLocalSourceReady\(snapshot,rows,tf,now=Date\.now\(\)\)\{[\s\S]*?\n\}/);
+  const readiness = source.match(/export function isEmaLocalSourceReady\(snapshot,rows,tf,now=Date\.now\(\)\+GATE_SERVER_OFFSET\)\{[\s\S]*?\n\}/);
   assert.ok(readiness, "local EMA readiness predicate must exist");
   assert.match(readiness[0], /closedCount>=Math\.min\(\.\.\.EMA_PERIODS\)/);
   assert.doesNotMatch(readiness[0], /closedCount>=Math\.max\(\.\.\.EMA_PERIODS\)/);
@@ -115,7 +115,7 @@ test("EMA history completion remains proof-gated and local EMA eligibility is in
   assert.match(ready[0], /snapshot\.historyComplete===true/);
   assert.match(ready[0], /isValidHistoryBoundaryProof\(snapshot\.historyBoundaryProof/);
   assert.doesNotMatch(ready[0], /isHistoryCacheConsistent|isHistorySnapshotVerified|findCandleGaps|hasLatestCoverage/, "history proof check must not rescan candle rows already checked by local readiness");
-  const lifecycle = source.match(/export function getEmaReadiness\(snapshot,rows,tf,now=Date\.now\(\)\)\{[\s\S]*?\n\}/);
+  const lifecycle = source.match(/export function getEmaReadiness\(snapshot,rows,tf,now=Date\.now\(\)\+GATE_SERVER_OFFSET\)\{[\s\S]*?\n\}/);
   assert.ok(lifecycle, "all EMA consumers must share one readiness classifier");
   assert.match(lifecycle[0], /isEmaLocalSourceReady\(snapshot,rows,tf,now\)/);
   assert.match(lifecycle[0], /isEmaHistoryReady\(snapshot,tf\)/);
@@ -124,7 +124,7 @@ test("EMA history completion remains proof-gated and local EMA eligibility is in
   assert.match(lifecycle[0], /"verified"/);
   assert.match(source, /isEmaCacheReadSourceReady\(rows,tf\)/,
     "cached EMA integrity is checked independently of current history metadata");
-  const localReady = source.match(/export function isEmaLocalSourceReady\(snapshot,rows,tf,now=Date\.now\(\)\)\{[\s\S]*?\n\}/);
+  const localReady = source.match(/export function isEmaLocalSourceReady\(snapshot,rows,tf,now=Date\.now\(\)\+GATE_SERVER_OFFSET\)\{[\s\S]*?\n\}/);
   assert.ok(localReady, "local EMA calculation must have an independent readiness predicate");
   assert.match(localReady[0], /snapshot\.cacheMode==="indexeddb"/);
   assert.match(localReady[0], /closedCount>=Math\.min\(\.\.\.EMA_PERIODS\)/);
