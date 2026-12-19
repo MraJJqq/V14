@@ -400,9 +400,17 @@ async function readEmaDisplayCache(key,rows,db){
   tx.onabort=tx.onerror=()=>{if(!finished){finished=true;resolve(null)}};
  });
 }
+function sameEmaValues(left,right){
+ return EMA_PERIODS.every(period=>{const a=left?.[String(period)],b=right?.[String(period)];return Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((value,index)=>Object.is(value,b[index]))});
+}
 async function loadOrRebuildEmaSeries(key,rows,snapshot,db,cachedValues=null,cacheWasRead=false){
  const tf=key.slice(key.lastIndexOf(":")+1);
- if(!db||!isEmaLocalSourceReady(snapshot,rows,tf))return cachedValues;
+ if(!db)return cachedValues;
+ if(cachedValues){
+  const persisted=await readEmaSeries(key,rows,db);
+  if(persisted&&sameEmaValues(persisted,cachedValues))return persisted;
+ }
+ if(!isEmaLocalSourceReady(snapshot,rows,tf))return cachedValues;
  const rebuilt=await ensureEmaSeries(key,rows,db,snapshot);
  if(!rebuilt)return cachedValues;
  return readEmaSeries(key,rows,db,true);
