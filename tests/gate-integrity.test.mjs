@@ -84,3 +84,12 @@ test("realtime gap detection checks only the previous tail and incoming candles"
  const gaps=findRealtimeCandleGaps(existing,[{t:base+step*3,o:10,h:11,l:9,c:10,v:1}],"15m");
  assert.deepEqual(gaps,[{from:base+step,to:base+step*2,missingCount:2,misaligned:false}]);
 });
+
+
+test("realtime continuity checks do not normalize or merge the full cached history",async()=>{
+ const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
+ const helper=source.match(/export function findRealtimeCandleGaps\(existingRows,incomingRows,tf\)\{[\s\S]*?\n\}/);
+ assert.ok(helper,"realtime gap helper must exist");
+ assert.doesNotMatch(helper[0],/normalize\(existingRows|mergeCandleRows|findCandleGaps/,
+  "per-push gap detection must inspect only the cached tail and incoming rows");
+});
