@@ -29,6 +29,7 @@ const openDB=(name,version,upgrade)=>new Promise((resolve,reject)=>{let settled=
 function openBackfillDB(){return openDB(BACKFILL_DB,BACKFILL_VERSION,db=>{if(!db.objectStoreNames.contains(TASKS))db.createObjectStore(TASKS,{keyPath:"id"});if(!db.objectStoreNames.contains(STAGING)){const s=db.createObjectStore(STAGING,{keyPath:"id"});s.createIndex("series","series",{unique:false})}if(!db.objectStoreNames.contains(LOCKS))db.createObjectStore(LOCKS,{keyPath:"id"})})}
 function openMarketDB(){return openDB(MARKET_DB,MARKET_VERSION,db=>{if(!db.objectStoreNames.contains(ROWS)){const s=db.createObjectStore(ROWS,{keyPath:"id"});s.createIndex("series","series",{unique:false})}if(!db.objectStoreNames.contains(META))db.createObjectStore(META,{keyPath:"id"});if(!db.objectStoreNames.contains("emaRows")){const s=db.createObjectStore("emaRows",{keyPath:"id"});s.createIndex("series","series",{unique:false})}if(!db.objectStoreNames.contains("candles"))db.createObjectStore("candles",{keyPath:"id"})})}
 function readAll(db,store,index,key){return new Promise((resolve,reject)=>{let tx;try{tx=db.transaction([store],"readonly")}catch(e){reject(e);return}const source=index?tx.objectStore(store).index(index):tx.objectStore(store),req=index?source.getAll(key):source.getAll();req.onsuccess=()=>resolve(req.result||[]);req.onerror=()=>reject(req.error||tx.error);tx.onabort=()=>reject(tx.error||new Error("IndexedDB read aborted"))})}
+function readSeriesWindow(db,key,fromTimestamp,toTimestamp){return new Promise((resolve,reject)=>{let tx;try{tx=db.transaction([ROWS],"readonly")}catch(error){reject(error);return}const store=tx.objectStore(ROWS),range=IDBKeyRange.bound(key+"|"+String(fromTimestamp),key+"|"+String(toTimestamp)),req=store.openCursor(range),rows=[];req.onsuccess=()=>{const cursor=req.result;if(!cursor)return;const row=cursor.value;if(row?.series===key)rows.push(row);cursor.continue()};req.onerror=()=>reject(req.error||tx.error||new Error("IndexedDB window read failed"));tx.oncomplete=()=>resolve(rows);tx.onabort=()=>reject(tx.error||new Error("IndexedDB window read aborted"))})}
 function readOne(db,store,key){return new Promise((resolve,reject)=>{let tx;try{tx=db.transaction([store],"readonly")}catch(e){reject(e);return}const req=tx.objectStore(store).get(key);req.onsuccess=()=>resolve(req.result||null);req.onerror=()=>reject(req.error||tx.error);tx.onabort=()=>reject(tx.error||new Error("IndexedDB read aborted"))})}
 function writeTask(db,task){return new Promise((resolve,reject)=>{let tx;try{tx=db.transaction([TASKS],"readwrite")}catch(e){reject(e);return}const record={...task,id:task.id||task.key||keyOf(task.contract,task.timeframe)};if(!record.id){reject(new Error("Backfill task missing stable key: "+JSON.stringify(task)));try{tx.abort()}catch(_){}return}tx.objectStore(TASKS).put(record);tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(tx.error||new Error("Backfill task save failed"))})}
 async function request(url,signal,priority="history",seriesKey=null){
@@ -169,6 +170,20 @@ export function isVerifiedHistoryBoundary(meta,key=null,rows=null,tf=null){
  if(Array.isArray(rows)){const valid=normalize(rows,proof.timeframe);if(!valid.length||valid[0].t!==proof.oldestTimestamp)return false}
  return isValidHistoryBoundaryProof(proof,{key,timeframe:tf,oldestTimestamp:Array.isArray(rows)?proof.oldestTimestamp:null,status:meta?.historyBoundaryStatus});
 }
+export function hasVerifiedCompletedHistoryFromMetadata(task,meta,key,tf){
+ const result=task?.result;
+ return task?.status==="completed"&&result?.boundaryReached===true&&Number.isSafeInteger(result.count)&&
+  meta?.historyBoundaryReached===true&&meta.historyComplete===true&&meta.historyBoundaryStatus!=="cache-integrity-mismatch"&&
+  meta.requestStatus!=="cache-integrity-mismatch"&&meta.latestGapStatus==="clear"&&
+  meta.cacheIntegrityStatus==="verified"&&meta.structureVerified===true&&
+  Number.isFinite(meta.newestTimestamp)&&meta.newestTimestamp>=expectedLatestCandleTimestamp(tf)&&
+  Number.isSafeInteger(meta.candleCount)&&meta.candleCount>0&&meta.candleCount===result.count&&
+  meta.localHistoryFingerprintCount===meta.candleCount&&typeof meta.localHistoryFingerprint==="string"&&
+  result.cacheFingerprint===meta.localHistoryFingerprint&&
+  Number.isSafeInteger(meta.oldestTimestamp)&&Number.isSafeInteger(meta.newestTimestamp)&&meta.oldestTimestamp<=meta.newestTimestamp&&
+  meta.historyBoundaryProof?.oldestTimestamp===meta.oldestTimestamp&&isVerifiedHistoryBoundary(meta,key,null,tf);
+}
+
 export function hasVerifiedCompletedHistory(task,meta,key,tf,rawRows){
  if(!Array.isArray(rawRows))return false;
  const rows=normalize(rawRows.map(({id,series,...row})=>row),tf);
@@ -443,26 +458,30 @@ export function createV10BackfillSystem({instruments=[],onState=()=>{},onSeriesU
      // bypasses this skip only for its selected target series.
      const explicitTargetRepair=(reason==="integrity-mismatch"||reason==="manual-refresh")&&(!targetKey||task.key===targetKey);
      let localRows=null,localCacheReadFailed=false,resumeWindowHasGap=false;
-     if(reason==="resume"&&prev?.status==="completed"){
+     if(reason==="resume"&&prev?.status==="completed"&&resumeWindow){
       try{
-       localRows=await readAll(marketDB,ROWS,"series",task.key);
-       resumeWindowHasGap=!!resumeWindow&&hasMissingCandlesInWindow(localRows,task.timeframe,resumeWindow.from,resumeWindow.to);
+       const step=STEP[task.timeframe],off=offset(task.timeframe);
+       const first=Math.max(off,Math.floor((Math.floor(resumeWindow.from/1000)-off)/step)*step+off-step);
+       const last=expectedLatestCandleTimestamp(task.timeframe,resumeWindow.to);
+       if(last>=first)localRows=await readSeriesWindow(marketDB,task.key,first,last);
+       else localRows=[];
+       resumeWindowHasGap=hasMissingCandlesInWindow(localRows,task.timeframe,resumeWindow.from,resumeWindow.to);
       }catch(error){localCacheReadFailed=true;emit({status:"backfill-series-cache-read-failed",symbol:task.symbol,contract:task.contract,timeframe:task.timeframe,key:task.key,error:String(error?.message||error)})}
-      // A clean background window is not proof that older cache ranges are
-      // continuous. Always continue to the full local-cache integrity proof
-      // below before allowing a completed series to be skipped.
-      if(resumeWindow&&!resumeWindowHasGap&&!localCacheReadFailed){
-       emit({status:"backfill-series-window-checked",symbol:task.symbol,contract:task.contract,timeframe:task.timeframe,key:task.key,reason:"background-window-cache-complete"});
+      if(!resumeWindowHasGap&&!localCacheReadFailed){
+       emit({status:"backfill-series-window-checked",symbol:task.symbol,contract:task.contract,timeframe:task.timeframe,key:task.key,reason:"bounded-background-window-cache-complete"});
       }
       if(resumeWindowHasGap)emit({status:"backfill-series-window-gap-detected",symbol:task.symbol,contract:task.contract,timeframe:task.timeframe,key:task.key,from:resumeWindow.from,to:resumeWindow.to});
      }
-     // Completion metadata alone must never hide a missing candle. A read
-     // fault is isolated to that series and reaches the normal repair worker.
-     if(prev?.status==="completed"&&!localRows&&!localCacheReadFailed){
+     // Reuse the previous full-history proof for old ranges. Read all cached
+     // rows only when the proof is absent/invalid or the bounded window failed.
+     const metadataProofValid=prev?.status==="completed"&&hasVerifiedCompletedHistoryFromMetadata(prev,meta,task.key,task.timeframe);
+     if(prev?.status==="completed"&&!localRows&&!localCacheReadFailed&&!metadataProofValid){
       try{localRows=await readAll(marketDB,ROWS,"series",task.key)}
       catch(error){localCacheReadFailed=true;emit({status:"backfill-series-cache-read-failed",symbol:task.symbol,contract:task.contract,timeframe:task.timeframe,key:task.key,error:String(error?.message||error)})}
      }
-     if(!localCacheReadFailed&&!(reason==="resume"&&resumeWindowHasGap)&&!explicitTargetRepair&&hasVerifiedCompletedHistory(prev,meta,task.key,task.timeframe,localRows)){
+     const completedHistoryVerified=localRows?
+      hasVerifiedCompletedHistory(prev,meta,task.key,task.timeframe,localRows):metadataProofValid;
+     if(!localCacheReadFailed&&!(reason==="resume"&&resumeWindowHasGap)&&!explicitTargetRepair&&completedHistoryVerified){
       emit({status:"backfill-series-scan-skipped",symbol:task.symbol,contract:task.contract,timeframe:task.timeframe,key:task.key,reason:"completed-history-proof-valid"});
       continue;
      }
