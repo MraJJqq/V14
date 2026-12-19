@@ -181,7 +181,7 @@ test("renderer never carries stale EMA into an unpaired K-line snapshot", async 
     "EMA cache preparation starts independently from the K-line read");
   assert.match(source, /const cached=await read\(key\)/,
     "the selected K-line cache is awaited independently");
-  assert.match(source, /render\(candles,token,tf,null,false,false\)/,
+  assert.match(source, /render\(candles,token,tf,null,false,false,sameSelectedSeries\)/,
     "the cached K-line snapshot is painted without waiting for EMA");
   assert.match(source, /const cachedEmaPayload=await cachedEmaPromise/,
     "EMA cache is awaited only inside the background task");
