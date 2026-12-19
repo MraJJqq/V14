@@ -533,14 +533,10 @@ test("all-series realtime subscriptions and historical backfill are the only K-l
     "explicit repair may bypass verified-history skipping only for its target series");
   assert.match(backfill,/reason==="resume"&&prev\?\.status==="completed"/,
     "resume must preserve completed history tasks and only continue unfinished work");
-  assert.match(backfill,/const sourcePlan=selectedPlan\.filter\(task=>task\.timeframe==="1H"\|\|task\.timeframe==="2H"\)/,
-    "resume must verify 2H sources only for series selected by the timestamp-window gap scan");
-  assert.match(backfill,/async function verifyTwoHourSources\([\s\S]*?canContinue=\(\)=>true/);
-  assert.match(backfill,/verifyTwoHourSources\(sourcePlan,backDB,marketDB,emit,failed,onSeriesUpdated,reason==="integrity-mismatch",canWork\)/,
-    "2H source verification must stop when the page becomes hidden");
+  assert.doesNotMatch(backfill,/2H|twoHour|\bD\b|interval=1d/,"backfill must be limited to the five active periods");
   assert.match(controller,/async function ingestRealtime\(nextContract,tf,rawRows\)/);
   assert.match(manager,/\[\["15m","15m"\],\["30m","30m"\],\["1h","1H"\],\["4h","4H"\],\["8h","8H"\]\]/);
-  assert.match(controller,/if\(tf==="D"\)[\s\S]*?refreshNativeDaily\(nextContract\)/);
+  assert.doesNotMatch(controller,/if\(tf==="D"\)|refreshNativeDaily|aggregate2H|twoHour/);
   assert.doesNotMatch(controller,/async function updateLatest\(|async function repairGaps\(/);
   assert.doesNotMatch(controller,/aggregate2H|twoHourHourly|2H|dailyRefresh|timeframe==="D"/);
   assert.match(manager,/buildGateSubscriptionPlan/);
