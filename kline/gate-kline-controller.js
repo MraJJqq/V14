@@ -678,7 +678,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
   scheduleEmaRepair();
  }
  let symbol="",contract="",timeframe="4H",candles=[],complete=false,stopped=false,selection=0,writeTimer=0,loadedKey="";
- const pendingWrites=new Map(),requestControllers=new Set(),emaRepairTasks=new Map(),writeCommitInfo=new Map();
+ const pendingWrites=new Map(),requestControllers=new Set(),emaRepairTasks=new Map(),writeCommitInfo=new Map(),emaNeedsRepair=new Set();
  const PENDING_WRITE_JOURNAL_KEY="vegas-v14-pending-kline-writes-v1",durablePendingWrites=new Map();
  let pendingJournalWarning=false;
  function persistPendingWriteJournal(){
@@ -865,8 +865,9 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
     const journalTask=durablePendingWrites.get(key);
     if(journalTask&&JSON.stringify(journalTask)===JSON.stringify(p)){durablePendingWrites.delete(key);persistPendingWriteJournal();}
     const writeInfo=writeCommitInfo.get(key)||null;writeCommitInfo.delete(key);
-    const realtimeWrite=/websocket|realtime/i.test(String(p.status||"")),sameCandleRealtimeWrite=realtimeWrite&&p.rows.length===1&&!!writeInfo&&writeInfo.previousNewestTimestamp!==null&&writeInfo.previousNewestTimestamp===writeInfo.newestTimestamp&&p.rows[0].t===writeInfo.newestTimestamp;
+    const realtimeWrite=/websocket|realtime/i.test(String(p.status||"")),sameCandleRealtimeWrite=realtimeWrite&&p.rows.length===1&&!!writeInfo&&!emaNeedsRepair.has(key)&&writeInfo.previousNewestTimestamp!==null&&writeInfo.previousNewestTimestamp===writeInfo.newestTimestamp&&p.rows[0].t===writeInfo.newestTimestamp;
     const emaResult=sameCandleRealtimeWrite?{status:"unchanged",updated:false,deferred:false,snapshot:await read(key)}:await updateEmaCache(key,p.rows),snapshot=emaResult.snapshot||await read(key);
+    if(!sameCandleRealtimeWrite){if(emaResult.updated===true&&!emaResult.deferred)emaNeedsRepair.delete(key);else emaNeedsRepair.add(key)}
     if(emaResult.status==="failed")throw new Error("EMA persistence failed after K-line write");
     let emaValues=emaResult.values||null;
     const seriesTimeframe=key.slice(key.lastIndexOf(":")+1),previousTail=writeInfo?.previousNewestTimestamp==null?[]:[{t:writeInfo.previousNewestTimestamp}],recentGaps=realtimeWrite&&["15m","30m","1H","4H","8H"].includes(seriesTimeframe)?findRealtimeCandleGaps(previousTail,p.rows,seriesTimeframe):[];
@@ -887,7 +888,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
      emaVerified:emaResult.updated,emaDeferred:emaResult.deferred,renderedFromIndexedDB:true});
    }catch(error){
     const message=String(error?.message||error);
-    failedKeys.push(key);
+    failedKeys.push(key);emaNeedsRepair.add(key);
     onState({status:"realtime-write-verification-failed",key,error:message,repairRequired:true});
     pendingWrites.set(key,mergePendingWriteRows(pendingWrites.get(key),p));
     rememberPendingWrite(key,p);
