@@ -8,7 +8,7 @@ import { createV10BackfillSystem } from "../kline/backfill/v10-backfill-system.j
 import { createKlineMaintenanceCoordinator } from "../kline/maintenance-coordinator.js?v=v10-maintenance-cleanup-20261211-02";
 import { createGateWebSocketSubscriptions } from "../kline/gate-websocket-subscriptions.js?v=v10-gate-ws-native-d-20261210-1";
 import { createKlineRotationPause } from "./kline-rotation-pause.js?v=v10-local-kline-20261207-01";
-import { createGateCardTickerSubscriptions, normalizeGateCardTicker } from "../cards/gate-card-ticker.js?v=v14-card-ticker-ws-20261219-03";
+import { normalizeGateCardTicker } from "../cards/gate-card-ticker.js?v=v14-card-ticker-ws-20261219-03";
 
 const lifecycle=createLifecycleScope();
 try{localStorage.removeItem("vegas-v14-signal-lifecycle-v1")}catch(_){}
@@ -81,11 +81,11 @@ lifecycle.listen(document,"keydown",event=>{
  event.preventDefault();
  setUserRotationPaused(!userRotationPaused);
 },{capture:true,passive:false});
-let backfill=null,maintenance=null,subscriptionManager=null,cardTickerManager=null;
+let backfill=null,maintenance=null,subscriptionManager=null;
 const controller=createGateKlineController({frame:{contentWindow:view},instruments:GATE_INSTRUMENTS,isHidden:isRuntimeHidden,onState:s=>{if(s.status==="request-failed"||s.status==="cache-unavailable"||s.status==="cache-write-failed"||s.status==="cache-read-failed"||s.status==="ema-cache-write-failed"||s.status==="realtime-write-verification-failed")console.warn("[VEGAS V10 data]",s);if((s.status==="cache-integrity-mismatch"||s.status==="realtime-write-verification-failed"||s.status==="websocket-resync-failed")&&!destroyed&&!isRuntimeHidden())void (maintenance?maintenance.run("integrity-mismatch",s.key):backfill?.requestRepair("integrity-mismatch",s.key));}});
 backfill=createV10BackfillSystem({instruments:GATE_INSTRUMENTS,isHidden:isRuntimeHidden,verifySeries:({contract,timeframe})=>controller.reconcileBackfillUpdate(contract,timeframe),onSeriesUpdated:({contract,timeframe})=>controller.reconcileBackfillUpdate(contract,timeframe),onState:s=>{if(s.status==="backfill-series-failed"||s.status==="backfill-engine-failed")console.warn("[VEGAS V10 backfill]",s);else if(s.status==="backfill-finished")console.info("[VEGAS V10 backfill]",s)}});
 maintenance=createKlineMaintenanceCoordinator({controller,backfill,isHidden:isRuntimeHidden});
-subscriptionManager=createGateWebSocketSubscriptions({instruments:GATE_INSTRUMENTS,onCandle:(contract,timeframe,rows)=>controller.ingestRealtime(contract,timeframe,rows),onResync:()=>{void controller.resyncLatest()},onState:s=>{if(s.status!=="websocket-update")console.info("[VEGAS V10 subscription]",s)}});
+subscriptionManager=createGateWebSocketSubscriptions({instruments:GATE_INSTRUMENTS,onCandle:(contract,timeframe,rows)=>controller.ingestRealtime(contract,timeframe,rows),onTicker:(contract,row)=>{const quote=normalizeGateCardTicker(row),item=INSTRUMENTS.find(entry=>GATE_CONTRACTS[entry.symbol]===contract);if(quote&&item&&typeof window.updateQuotes==="function")window.updateQuotes([[item.index,quote.last,quote.open]])},onTickerStale:()=>{void refreshCardQuotes()},onResync:()=>{void controller.resyncLatest();void refreshCardQuotes()},onState:s=>{if(s.status!=="websocket-update")console.info("[VEGAS V14 subscription]",s)}});
 lifecycle.listen(window,"unhandledrejection",event=>console.error("[VEGAS V10 unhandled rejection]",event.reason));
 lifecycle.listen(window,"error",event=>console.error("[VEGAS V10 runtime error]",event.message,event.filename,event.lineno));
 function selectSymbol(symbol){const item=INSTRUMENTS.find(x=>x.symbol===symbol),contract=GATE_CONTRACTS[symbol];if(!item||!contract){console.warn("[VEGAS V10] Unknown symbol:",symbol);return Promise.resolve(false);}drawingTools.setSymbol(symbol);return controller.select(symbol,contract,timeframe);}
@@ -227,9 +227,9 @@ async function refreshCardQuotes(){
 }
 function runKlineMaintenance(){if(destroyed||isRuntimeHidden())return;void maintenance.run("open")}
 function stopCardQuoteFallback(){quoteAbort?.abort();quoteAbort=null;}
-function suspendRuntime(){if(destroyed)return;subscriptionManager?.suspend();cardTickerManager?.suspend();interactionLocks.clear();if(interactionResumeTimer!==null){clearTimeout(interactionResumeTimer);interactionResumeTimer=null;}document.documentElement.classList.add("vegas-page-hidden");stopCardQuoteFallback();stopSymbolRotation();maintenance.suspend();}
-function resumeRuntime(){if(destroyed||isRuntimeHidden())return;document.documentElement.classList.remove("vegas-page-hidden");void maintenance.resume();subscriptionManager?.resume();cardTickerManager?.resume();refreshDrawingLayout();startSymbolRotation();refreshCardQuotes();}
-function teardown(){if(destroyed)return;destroyed=true;drawingTools.destroy();if(interactionResumeTimer!==null)clearTimeout(interactionResumeTimer);interactionLocks.clear();pageLifecycle?.destroy();subscriptionManager?.destroy();cardTickerManager?.destroy();stopCardQuoteFallback();stopSymbolRotation();maintenance.destroy();rotationPause.destroy();view.destroy();lifecycle.destroy();}
+function suspendRuntime(){if(destroyed)return;subscriptionManager?.suspend();interactionLocks.clear();if(interactionResumeTimer!==null){clearTimeout(interactionResumeTimer);interactionResumeTimer=null;}document.documentElement.classList.add("vegas-page-hidden");stopCardQuoteFallback();stopSymbolRotation();maintenance.suspend();}
+function resumeRuntime(){if(destroyed||isRuntimeHidden())return;document.documentElement.classList.remove("vegas-page-hidden");void maintenance.resume();subscriptionManager?.resume();refreshDrawingLayout();startSymbolRotation();refreshCardQuotes();}
+function teardown(){if(destroyed)return;destroyed=true;drawingTools.destroy();if(interactionResumeTimer!==null)clearTimeout(interactionResumeTimer);interactionLocks.clear();pageLifecycle?.destroy();subscriptionManager?.destroy();stopCardQuoteFallback();stopSymbolRotation();maintenance.destroy();rotationPause.destroy();view.destroy();lifecycle.destroy();}
 pageLifecycle=createPageLifecycle({documentRef:document,windowRef:window,onSuspend:suspendRuntime,onResume:resumeRuntime,onPageHideFinal:teardown});
 document.documentElement.classList.toggle("vegas-page-hidden",isRuntimeHidden());
 lifecycle.listen(window,"beforeunload",teardown,{once:true});
@@ -266,8 +266,7 @@ function initializeCards(){
  return ready;
 }
 if(!initializeCards()&&document.readyState!=="complete")lifecycle.listen(window,"load",initializeCards,{once:true});
-cardTickerManager=createGateCardTickerSubscriptions({instruments:GATE_INSTRUMENTS,onTicker:(contract,row)=>{const quote=normalizeGateCardTicker(row),item=INSTRUMENTS.find(entry=>GATE_CONTRACTS[entry.symbol]===contract);if(quote&&item&&typeof window.updateQuotes==="function")window.updateQuotes([[item.index,quote.last,quote.open]])},onStale:()=>{void refreshCardQuotes()},onResync:()=>{void refreshCardQuotes()},onState:s=>{if(s.status!=="card-ticker-update")console.info("[VEGAS V14 card ticker]",s)}});
-void selectSymbol(sessionQueue[logoIndex].symbol);runKlineMaintenance();subscriptionManager.start();cardTickerManager.start();sendTimeframeState();startSymbolRotation();refreshCardQuotes();
+void selectSymbol(sessionQueue[logoIndex].symbol);runKlineMaintenance();subscriptionManager.start();sendTimeframeState();startSymbolRotation();refreshCardQuotes();
 window.V10Kline=Object.freeze({select:selectSymbol,setTimeframe:switchTimeframe,refresh:()=>{const state=controller.state;return maintenance.run("manual-refresh","gate-usdt:"+state.contract+":"+state.timeframe)},exportDiagnostics:async()=>({market:await controller.exportDiagnostics(),backfill:await backfill.exportDiagnostics()}),get maintenanceState(){const backfillState=backfill.state,maintenanceState=maintenance.state;return Object.freeze({known:true,backfillRunning:backfillState.running,backfillPaused:backfillState.paused,backfillRetryPending:backfillState.retryPending,backfillRetryAt:backfillState.retryAt,maintenanceRunning:maintenanceState.running,maintenancePending:maintenanceState.pendingRun,maintenanceSuspended:maintenanceState.suspended,destroyed:maintenanceState.destroyed})},get state(){return controller.state;}});
 
 console.info("[VEGAS V10] mounted",INSTRUMENTS.length,"Gate K-line + 5 timeframes + local cards");
