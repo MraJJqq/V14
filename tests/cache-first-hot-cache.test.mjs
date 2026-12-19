@@ -48,7 +48,7 @@ test("persisted K-line merges rebind a still-valid EMA hot cache to the merged r
   assert.match(write[1], /updatedRows=merge\(hot\.candles\|\|\[\],rows\)/);
   assert.match(write[1], /sameEmaSourceRows\(hotEma\.rows,updatedRows,tf\)/,
     "EMA compatibility must be checked against the full merged series, not the incoming write batch");
-  assert.match(write[1], /setHotEma\(key,updatedRows,hotEma\.values,emaSourceSignature\(updatedRows\)\)/,
+  assert.match(write[1], /setHotEma\(key,updatedRows,hotEma\.values,closedEmaSourceSignature\(updatedRows,tf\)\)/,
     "valid EMA values must be rebound to the exact merged K-line row identity");
 });
 
@@ -61,6 +61,6 @@ test("routine EMA persistence does not discard a matching realtime hot cache",as
   "a persisted update invalidates the hot EMA only when its closed-candle source no longer matches");
  const flush=source.match(/async function flushPendingWrites\(\)[\s\S]*?\n async function request/);
  assert.ok(flush,"realtime persistence flush must exist");
- assert.match(flush[0],/if\(emaValues\)setHotEma\(key,candles,emaValues,emaSourceSignature\(candles\)\)/,
+ assert.match(flush[0],/if\(emaValues\)setHotEma\(key,candles,emaValues,closedEmaSourceSignature\(candles,timeframe\)\)/,
   "after IndexedDB refresh, hot EMA must be rebound to the exact active candle array");
 });
