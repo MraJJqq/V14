@@ -10,7 +10,7 @@ export function mountV9DrawingTools({app,onModeChange=()=>{}}){
  let symbol="",enabled=false,dpr=Math.min(window.devicePixelRatio||1,2),strokes=[],active=null,activeId=null,destroyed=false,holdTimer=null;
  let viewW=1,viewH=1;
  const WIDTH=9,HOLD_MS=450,COLOR=[252,245,85];
- const key=()=> "vegas-v13-drawings:"+encodeURIComponent(symbol);
+ const key=()=> "vegas-v14-drawings:"+encodeURIComponent(symbol);
  const validSymbol=s=>typeof s==="string"&&/^[A-Z0-9_:-]{2,40}$/.test(s);
  const brushCanvas=document.createElement("canvas"),brushCtx=brushCanvas.getContext("2d");
  const tileCanvas=document.createElement("canvas");
@@ -98,7 +98,7 @@ export function mountV9DrawingTools({app,onModeChange=()=>{}}){
   for(const s of strokes)drawStroke(s);if(active)drawStroke(active);
   ctx.setTransform(1,0,0,1,0,0);
  }
- function save(){if(!symbol)return;try{localStorage.setItem(key(),JSON.stringify(strokes));}catch(e){console.warn("[VEGAS V9 drawing] save failed",e);}}
+ function save(){if(!symbol)return;try{localStorage.setItem(key(),JSON.stringify(strokes));}catch(e){console.warn("[VEGAS V14 drawing] save failed",e);}}
  function clearHold(){if(holdTimer!==null){clearTimeout(holdTimer);holdTimer=null;}}
  function finishActive(){clearHold();if(active?.points?.length){strokes.push(active);save();setInk(strokes.length>0);}active=null;activeId=null;}
  function resize(){

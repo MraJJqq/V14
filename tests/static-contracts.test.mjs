@@ -36,3 +36,11 @@ test("logo countdown recognizes all five Gate-native periods, including UTC-alig
  assert.match(logo,/"8H":28800000/);
  assert.doesNotMatch(logo,/"D":86400000/);
 });
+
+test("V14 keeps viewport and drawing persistence isolated from V13",async()=>{
+ const viewport=await read("kline/v9-viewport-state.js"),drawing=await read("modules/drawing-tools/v9-drawing-tools.js");
+ assert.match(viewport,/VIEWPORT_STORAGE_KEY="vegas-v14-kline-viewport-v1"/);
+ assert.match(drawing,/vegas-v14-drawings:/);
+ assert.doesNotMatch(viewport,/vegas-v13-kline-viewport/);
+ assert.doesNotMatch(drawing,/vegas-v13-drawings:/);
+});
