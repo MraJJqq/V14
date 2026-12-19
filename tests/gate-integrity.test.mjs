@@ -63,7 +63,8 @@ test("Gate server clock is calibrated before subscriptions and drives closed-can
 
 test("Gate realtime controller preserves exchange push timestamps in the local provenance clock",async()=>{
  const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
+ const runtime=await readFile(new URL("../modules/v14-runtime.js",import.meta.url),"utf8");
  assert.match(source,/async function ingestRealtime\(nextContract,tf,rawRows,streamMeta=\{\}\)/);
  assert.match(source,/pushTime=Number\(streamMeta\?\.pushTime\),receivedAt=Number\.isFinite\(pushTime\)&&pushTime>0\?pushTime-GATE_SERVER_OFFSET:sourceTimestamp\(\)/);
- assert.match(source,/onCandle:\(contract,tf,rows,meta\)=>\{void controller\.ingestRealtime\(contract,tf,rows,meta\)/);
+ assert.match(runtime,/onCandle:\(contract,tf,rows,meta\)=>\{void controller\.ingestRealtime\(contract,tf,rows,meta\)/);
 });
