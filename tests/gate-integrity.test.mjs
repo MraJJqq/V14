@@ -93,3 +93,13 @@ test("realtime continuity checks do not normalize or merge the full cached histo
  assert.doesNotMatch(helper[0],/normalize\(existingRows|mergeCandleRows|findCandleGaps/,
   "per-push gap detection must inspect only the cached tail and incoming rows");
 });
+
+
+test("realtime gap checks compare pushes with the pre-write cached tail",async()=>{
+ const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
+ const flush=source.match(/async function flushPendingWrites\(\)[\s\S]*?\n async function request/);
+ assert.ok(flush);
+ assert.match(flush[0],/previousTail=writeInfo\?\.previousNewestTimestamp==null\?\[\]:\[\{t:writeInfo\.previousNewestTimestamp\}\]/);
+ assert.match(flush[0],/findRealtimeCandleGaps\(previousTail,p\.rows,seriesTimeframe\)/,
+  "the gap check must compare incoming rows with the persisted pre-write tail, not the already-merged snapshot");
+});
