@@ -123,6 +123,40 @@ export async function fetchRange(contract,tf,from,to,signal,seriesKey=keyOf(cont
  assertCoverage(result,tf,from,to);return result;
 }
 
+async function stageAndMergeUnlocked(backDB,marketDB,key,tf,rows,metaPatch={},overwrite=false){
+ const valid=normalize(rows,tf);
+ await new Promise((resolve,reject)=>{let tx;try{tx=backDB.transaction([STAGING],"readwrite")}catch(e){reject(e);return}const st=tx.objectStore(STAGING);for(const row of valid)st.put({id:key+"|"+row.t,series:key,...row});tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(tx.error||new Error("Backfill staging failed"))});
+ let inserted=0,changedRows=0;
+ await new Promise((resolve,reject)=>{let tx;try{tx=marketDB.transaction([ROWS,META],"readwrite")}catch(e){reject(e);return}const store=tx.objectStore(ROWS),metaStore=tx.objectStore(META),metaReq=metaStore.get(key);let meta=null,ready=false,pending=valid.length,failed=false;
+ const finish=()=>{if(!ready||pending||failed)return;
+  const count=Number(meta?.candleCount);
+  if(Number.isFinite(count)){
+   let oldest=Number.isFinite(meta.oldestTimestamp)?meta.oldestTimestamp:null,newest=Number.isFinite(meta.newestTimestamp)?meta.newestTimestamp:null;
+   for(const row of valid){oldest=oldest===null?row.t:Math.min(oldest,row.t);newest=newest===null?row.t:Math.max(newest,row.t)}
+   metaStore.put({...meta,id:key,source:"Gate USDT perpetual",schemaVersion:3,updatedAt:Date.now(),candleCount:Math.max(0,count+inserted),oldestTimestamp:oldest,newestTimestamp:newest,cacheMode:"indexeddb",...metaPatch});
+  }else{
+   const allReq=store.index("series").getAll(key);
+   allReq.onsuccess=()=>{const all=allReq.result||[],validRows=all.filter(row=>isValidCandle(row,tf)).sort((a,b)=>a.t-b.t);for(const row of all)if(!isValidCandle(row,tf))store.delete(row.id);metaStore.put({...meta,id:key,source:"Gate USDT perpetual",schemaVersion:3,updatedAt:Date.now(),candleCount:validRows.length,oldestTimestamp:validRows[0]?.t??null,newestTimestamp:validRows.at(-1)?.t??null,cacheMode:"indexeddb",...metaPatch})};
+   allReq.onerror=()=>{failed=true;try{tx.abort()}catch(_){}};
+  }
+ };
+ metaReq.onsuccess=()=>{meta=metaReq.result||{};ready=true;for(const row of valid){const id=key+"|"+row.t,req=store.get(id);req.onsuccess=()=>{if(overwrite||!req.result||!isValidCandle(req.result,tf)||candleSourceWins(row,req.result)){if(!req.result||!sameOHLCV(req.result,row))changedRows++;const stored={id,series:key,...row};if(!Number.isFinite(stored._gateHistoryVerifiedAt)&&Number.isFinite(req.result?._gateHistoryVerifiedAt)&&sameOHLCV(req.result,row))stored._gateHistoryVerifiedAt=req.result._gateHistoryVerifiedAt;store.put(stored);if(!req.result||!isValidCandle(req.result,tf))inserted++}pending--;finish()};req.onerror=()=>{failed=true;try{tx.abort()}catch(_){}}}if(!valid.length)finish()};metaReq.onerror=()=>{failed=true;try{tx.abort()}catch(_){}};tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(tx.error||new Error("K-line merge transaction failed"))});
+ if(changedRows>0)await invalidateEmaCache(marketDB,key,"backfill-candle-series-changed");
+ await new Promise((resolve,reject)=>{let tx;try{tx=backDB.transaction([STAGING],"readwrite")}catch(e){reject(e);return}const st=tx.objectStore(STAGING);for(const row of valid)st.delete(key+"|"+row.t);tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(tx.error||new Error("Staging cleanup failed"))});
+ return inserted;
+}
+async function invalidateEmaCache(marketDB,key,reason){
+ await new Promise((resolve,reject)=>{
+  let tx;try{tx=marketDB.transaction([META],"readwrite")}catch(error){reject(error);return}
+  const store=tx.objectStore(META),req=store.get("ema|"+key);
+  req.onsuccess=()=>{const current=req.result;if(current)store.put({...current,valid:false,invalidatedAt:Date.now(),invalidationReason:reason})};
+  req.onerror=()=>{try{tx.abort()}catch(_){}};
+  tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(tx.error||new Error("EMA invalidation transaction failed"));
+ });
+}
+async function stageAndMerge(backDB,marketDB,key,tf,rows,metaPatch={},overwrite=false){
+ return withKlineSeriesLock(key,()=>stageAndMergeUnlocked(backDB,marketDB,key,tf,rows,metaPatch,overwrite));
+}
 function sameOHLCV(a,b){return !!a&&!!b&&a.t===b.t&&a.o===b.o&&a.h===b.h&&a.l===b.l&&a.c===b.c&&a.v===b.v}
 function lockRequest(db,mode,work){return new Promise((resolve,reject)=>{let tx;try{tx=db.transaction([LOCKS],mode)}catch(e){reject(e);return}work(tx.objectStore(LOCKS));tx.oncomplete=()=>resolve(true);tx.onerror=tx.onabort=()=>reject(tx.error||new Error("Backfill lease transaction failed"))})}
 function acquireLease(db,owner,id="global"){return new Promise((resolve,reject)=>{let tx,acquired=false;try{tx=db.transaction([LOCKS],"readwrite")}catch(e){reject(e);return}const store=tx.objectStore(LOCKS),req=store.get(id);req.onsuccess=()=>{const current=req.result;if(current&&current.expiresAt>Date.now()&&current.owner!==owner)return;acquired=true;store.put({id,owner,expiresAt:Date.now()+60000})};req.onerror=()=>{try{tx.abort()}catch(_){}};tx.oncomplete=()=>resolve(acquired);tx.onerror=tx.onabort=()=>reject(tx.error||new Error("Backfill lease acquisition failed"))})}
