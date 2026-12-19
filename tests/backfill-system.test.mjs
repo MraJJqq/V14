@@ -343,11 +343,11 @@ test("independent backfill repairs incomplete periods, preserves valid rows, and
   const restartEventOffset=events.length;
   await system.start("open");
   assert.equal((await readOne("seriesMeta",seeded.key)).fullHistoryGateVerifiedAt,firstFullHistoryAuditAt,"routine startup must not repeat the explicit full-history audit");
-  assert.equal(latestRequests,latestRequestsBeforeRestart,"backfill must not refetch latest OHLCV when the full local cache already contains the expected latest candle");
+  assert.equal(latestRequests-latestRequestsBeforeRestart,5,"startup must refresh the latest tail for all five completed timeframe series");
   const restartSkipped=new Set(events.slice(restartEventOffset).filter(x=>x.status==="backfill-series-scan-skipped").map(x=>x.timeframe));
-  assert.equal(restartSkipped.size,5,"startup must trust verified shared-cache history and skip all five complete series");
+  assert.equal(restartSkipped.size,0,"startup must not skip completed series before refreshing their latest tail");
   const restartScanned=new Set(events.slice(restartEventOffset).filter(x=>x.status==="backfill-series-completed"||(x.status==="backfill-series-failed"&&x.retryPending===true)).map(x=>x.timeframe));
-  assert.equal(restartScanned.size,0,"a stale metadata update time alone must not trigger another Gate history scan");
+  assert.equal(restartScanned.size,5,"startup must refresh all five latest tails without repeating their full-history source audits");
   const delayedCleanup=updated.slice(callbacksAfterFirstRun);
   assert.equal(verifyCalls-verifyCallsBeforeRestart,0,"unchanged K-line rows must not trigger redundant EMA handoffs after a fresh full-history Gate scan");
   const callbacksAfterRestart=updated.length,verifyCallsAfterRestart=verifyCalls;
@@ -357,9 +357,9 @@ test("independent backfill repairs incomplete periods, preserves valid rows, and
   system.suspend();
   await system.resume();
   const resumedSkips=new Set(events.slice(resumeEventOffset).filter(event=>event.status==="backfill-series-scan-skipped").map(event=>event.timeframe));
-  assert.equal(resumedSkips.size,5,"page resume must preserve completed series without rebuilding their history tasks");
+  assert.equal(resumedSkips.size,0,"page resume must refresh completed series rather than skip their latest tails");
   const resumedScanned=new Set(events.slice(resumeEventOffset).filter(event=>event.status==="backfill-series-completed"||(event.status==="backfill-series-failed"&&event.retryPending===true)).map(event=>event.timeframe));
-  assert.equal(resumedScanned.size,0,"page resume must not restart completed history scans");
+  assert.equal(resumedScanned.size,5,"page resume must refresh all five latest tails without repeating completed history scans");
   assert.equal((await readOne("seriesMeta",seeded.key)).fullHistoryGateVerifiedAt,firstFullHistoryAuditAt,"routine resume must not repeat the explicit full-history audit");
   await system.start();
   assert.equal((await readOne("seriesMeta",seeded.key)).fullHistoryGateVerifiedAt,firstFullHistoryAuditAt,"routine retries must not repeat the explicit full-history audit");
