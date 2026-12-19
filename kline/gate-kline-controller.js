@@ -328,6 +328,7 @@ async function readEmaSeries(key,rows,db,verifyCalculation=false){
 }
 const EMA_DISPLAY_HOT_CACHE=new Map();
 function getHotEma(key,rows){const entry=EMA_DISPLAY_HOT_CACHE.get(key);if(!entry||entry.rows!==rows){EMA_DISPLAY_HOT_CACHE.delete(key);return null}EMA_DISPLAY_HOT_CACHE.delete(key);EMA_DISPLAY_HOT_CACHE.set(key,entry);return entry.values}
+function getHotEmaForRollover(key,rows,tf){const entry=EMA_DISPLAY_HOT_CACHE.get(key);if(!entry||entry.rows!==rows||rows.length<2||entry.signature!==closedEmaSourceSignature(rows.slice(0,-1),tf)){EMA_DISPLAY_HOT_CACHE.delete(key);return null}EMA_DISPLAY_HOT_CACHE.delete(key);EMA_DISPLAY_HOT_CACHE.set(key,entry);return entry.values}
 function setHotEma(key,rows,values,signature){if(!Array.isArray(rows)||typeof signature!=="string"||!signature){EMA_DISPLAY_HOT_CACHE.delete(key);return}EMA_DISPLAY_HOT_CACHE.delete(key);EMA_DISPLAY_HOT_CACHE.set(key,{signature,rows,values});while(EMA_DISPLAY_HOT_CACHE.size>8)EMA_DISPLAY_HOT_CACHE.delete(EMA_DISPLAY_HOT_CACHE.keys().next().value)}
 async function readEmaDisplayCacheForSelection(key,{getDB,getHotSeries}){
  const hotSeries=getHotSeries(key),hotRows=Array.isArray(hotSeries?.candles)?hotSeries.candles:null;
@@ -915,11 +916,11 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
   const pushTime=Number(streamMeta?.pushTime),receivedAt=Number.isFinite(pushTime)&&pushTime>0?pushTime-GATE_SERVER_OFFSET:sourceTimestamp(),incoming=normalized.map(row=>({...row,_wsReceivedAt:receivedAt}));
   const key=keyOf(nextContract,tf);
   if(contract===nextContract&&timeframe===tf){
-   const previousRows=candles,previousEma=getHotEma(key,previousRows);
-   const previousLatest=loadedKey===key?(previousRows.at(-1)?.t??0):0;
+   const previousRows=candles,previousLatest=loadedKey===key?(candles.at(-1)?.t??0):0;
    candles=loadedKey===key?retainActiveRows(nextContract,tf,merge(previousRows,incoming)):merge(incoming);
    loadedKey=key;
    const displayRows=normalize(candles,tf),candleRolled=(displayRows.at(-1)?.t??0)>previousLatest;
+   const previousEma=candleRolled?getHotEmaForRollover(key,previousRows,tf):getHotEma(key,previousRows);
    // Match V13: reuse the validated hot EMA cache, advance only on candle rollover,
    // and keep same-candle WebSocket ticks from invalidating the incremental base.
    frame?.contentWindow?.setCandles?.(displayRows,{preserveViewport:true});
