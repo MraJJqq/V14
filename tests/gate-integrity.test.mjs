@@ -1,4 +1,5 @@
 import test from "node:test";
+import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { isValidCandle, findCandleGaps, findMissingRangeTimestamps, expectedLatestCandleTimestamp, hasLatestCoverage, buildPatrolPlan } from "../kline/gate-kline-controller.js";
 import { buildGateSubscriptionPlan, websocketReconnectDelay } from "../kline/gate-websocket-subscriptions.js";
@@ -42,4 +43,19 @@ test("websocket reconnect delay uses capped exponential backoff",()=>{
  assert.equal(websocketReconnectDelay(0),1000);
  assert.equal(websocketReconnectDelay(1),2000);
  assert.equal(websocketReconnectDelay(20),30000);
+});
+
+
+test("Gate server clock is calibrated before subscriptions and drives closed-candle boundaries",async()=>{
+ const controller=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
+ const runtime=await readFile(new URL("../modules/v14-runtime.js",import.meta.url),"utf8");
+ assert.match(controller,/GATE_SERVER_TIME_URL="https:\/\/api\.gateio\.ws\/api\/v4\/spot\/time"/);
+ assert.match(controller,/GATE_SERVER_OFFSET=serverTime-\(before\+after\)\/2/);
+ assert.ok((controller.match(/now=Date\.now\(\)\+GATE_SERVER_OFFSET/g)||[]).length>=8,
+  "candle closure, latest coverage and EMA readiness must use Gate-adjusted time");
+ assert.match(controller,/async function initialize\(\)[\s\S]*?syncServerTime\(\)/);
+ assert.match(controller,/async function refreshServerTimeIfStale\(\)/);
+ assert.match(controller,/return Object\.freeze\(\{initialize,select/);
+ assert.match(runtime,/await controller\.initialize\(\)[\s\S]*?startMarketSubscriptions\(\)/,
+  "Gate server time must be calibrated before the WebSocket subscription manager starts");
 });
