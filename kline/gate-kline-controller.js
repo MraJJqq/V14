@@ -866,7 +866,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
     if(journalTask&&JSON.stringify(journalTask)===JSON.stringify(p)){durablePendingWrites.delete(key);persistPendingWriteJournal();}
     const writeInfo=writeCommitInfo.get(key)||null;writeCommitInfo.delete(key);
     const realtimeWrite=/websocket|realtime/i.test(String(p.status||"")),sameCandleRealtimeWrite=realtimeWrite&&p.rows.length===1&&!!writeInfo&&!emaNeedsRepair.has(key)&&writeInfo.previousNewestTimestamp!==null&&writeInfo.previousNewestTimestamp===writeInfo.newestTimestamp&&p.rows[0].t===writeInfo.newestTimestamp;
-    const emaResult=sameCandleRealtimeWrite?{status:"unchanged",updated:false,deferred:false,snapshot:await read(key)}:await updateEmaCache(key,p.rows),snapshot=emaResult.snapshot||await read(key);
+    const activeWrite=isActive(contract,timeframe)&&key===keyOf(contract,timeframe),emaResult=sameCandleRealtimeWrite?{status:"unchanged",updated:false,deferred:false,snapshot:activeWrite?await read(key):null}:await updateEmaCache(key,p.rows),snapshot=emaResult.snapshot||(activeWrite?await read(key):null);
     if(!sameCandleRealtimeWrite){if(emaResult.status==="failed")emaNeedsRepair.add(key);else emaNeedsRepair.delete(key)}
     if(emaResult.status==="failed")throw new Error("EMA persistence failed after K-line write");
     let emaValues=emaResult.values||null;
