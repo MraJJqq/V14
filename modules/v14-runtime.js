@@ -180,6 +180,7 @@ lifecycle.listen(window,"message",event=>{
  if(event.data?.type==="VEGAS_CARD_SELECT"&&typeof event.data.symbol==="string"){const index=sessionQueue.findIndex(item=>item.symbol===event.data.symbol);if(index>=0)transitionToIndex(index);}
 });
 async function boot(){
+ try{await controller.initialize();}catch(error){console.warn("[V14 Gate clock]",String(error?.message||error))}
  startMarketSubscriptions();
  try{
   if(!hidden())await selectSymbol(sessionQueue[logoIndex].symbol);
