@@ -109,7 +109,7 @@ test("active EMA rollover reuses the validated live cache before reading all EMA
 
 test("realtime persistence keeps the active series snapshot and safely gates same-candle EMA skips",async()=>{
  const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
- assert.match(source,/sameCandleRealtimeWrite=realtimeWrite&&p\.rows\.length===1&&!!writeInfo&&writeInfo\.previousNewestTimestamp!==null/);
+ assert.match(source,/sameCandleRealtimeWrite=realtimeWrite&&p\.rows\.length===1&&!!writeInfo&&!emaNeedsRepair\.has\(key\)&&writeInfo\.previousNewestTimestamp!==null/);
  assert.match(source,/else if\(key===keyOf\(contract,timeframe\)&&loadedKey===key\)\{updatedRows=merge\(candles,rows\);setHotSeries\(key,\{\.\.\.\(committedMeta\|\|previousMeta\)/);
 });
 
