@@ -47,3 +47,15 @@ test("Gate controller keeps cache-first K-line rendering and background EMA prep
  assert.match(source,/vegas-v14-gate-cache/);
  assert.doesNotMatch(source,/bitget|Bitget/);
 });
+
+test("V14 Gate controller restores cross-tab request coordination and history proof checks",async()=>{
+ const controller=await read("kline/gate-kline-controller.js"),scheduler=await read("kline/gate-request-scheduler.js"),locks=await read("kline/cross-tab-locks.js"),proof=await read("kline/history-boundary-proof.js");
+ assert.match(controller,/requestGateJSON/);assert.match(controller,/withKlineSeriesLock\(key/);assert.match(controller,/probeHistoryBoundary/);assert.match(controller,/isValidHistoryBoundaryProof/);
+ assert.match(scheduler,/DEFAULT_CONCURRENCY = 3/);assert.match(scheduler,/withCrossTabRequestCache/);assert.match(locks,/vegas-v14-coordination-locks/);
+ assert.match(proof,/"15m":900/);assert.match(proof,/"30m":1800/);
+});
+test("V14 reconnect and page resume only resync the selected latest series",async()=>{
+ const runtime=await read("modules/v14-runtime.js");
+ assert.match(runtime,/onResync:\(\)=>\{if\(controllerReady\)void controller\.resyncLatest\(\);\}/);
+ assert.match(runtime,/subscriptionManager\?\.start\(\);void controller\.resyncLatest\(\);refreshDrawingLayout\(\)/);
+});

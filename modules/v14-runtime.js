@@ -90,7 +90,7 @@ function startMarketSubscriptions(){
   },
   onTicker:(contract,row)=>publishCardQuote(contract,row),
   onTickerStale:contract=>{const item=INSTRUMENTS.find(value=>GATE_CONTRACTS[value.symbol]===contract);if(item)void refreshCardQuote(item);},
-  onResync:()=>{if(controllerReady)void controller.repairUniverse({skipActive:false,instruments:activeUniverse});},
+  onResync:()=>{if(controllerReady)void controller.resyncLatest();},
   isHidden:hidden,
   onState:state=>{
    if(["websocket-subscribe-failed","websocket-subscribe-ack-timeout","websocket-heartbeat-timeout","websocket-reconnect-scheduled","websocket-ticker-stale"].includes(state.status))console.warn("[V14 Gate WS]",state);
@@ -172,7 +172,7 @@ function stopSymbolRotation(){transitionRun++;clearRotationTimers();transitionAc
 function initializeCards(){if(typeof window.setCardOrder!=="function")return false;const ok=window.setCardOrder(sessionQueue.map(x=>x.symbol));if(ok){rollingFrame?.classList.add("is-ready");}return ok;}
 if(!initializeCards()&&document.readyState!=="complete")lifecycle.listen(window,"load",initializeCards,{once:true});
 function suspendRuntime(){if(destroyed)return;subscriptionManager?.suspend();drawingTools.cancelInteractions();interactionLocks.clear();if(interactionResumeTimer!==null){clearTimeout(interactionResumeTimer);interactionResumeTimer=null;}document.documentElement.classList.add("vegas-page-hidden");stopSymbolRotation();}
-async function resumeRuntime(){if(destroyed||hidden()||!universeReady)return;document.documentElement.classList.remove("vegas-page-hidden");if(drawingTools.enabled)setInteractionLock("drawing-tools",true);if(!controllerState().contract)await selectSymbol(sessionQueue[logoIndex].symbol);subscriptionManager?.resume();subscriptionManager?.start();void controller.repairUniverse({skipActive:false,instruments:activeUniverse});refreshDrawingLayout();startSymbolRotation();void refreshAllCardQuotes();}
+async function resumeRuntime(){if(destroyed||hidden()||!universeReady)return;document.documentElement.classList.remove("vegas-page-hidden");if(drawingTools.enabled)setInteractionLock("drawing-tools",true);if(!controllerState().contract)await selectSymbol(sessionQueue[logoIndex].symbol);subscriptionManager?.resume();subscriptionManager?.start();void controller.resyncLatest();refreshDrawingLayout();startSymbolRotation();void refreshAllCardQuotes();}
 function teardown(){if(destroyed)return;destroyed=true;drawingTools.destroy();if(interactionResumeTimer!==null)clearTimeout(interactionResumeTimer);interactionLocks.clear();pageLifecycle?.destroy();subscriptionManager?.destroy();controller?.destroy();stopSymbolRotation();rotationPause.destroy();view.destroy();lifecycle.destroy();}
 pageLifecycle=createPageLifecycle({documentRef:document,windowRef:window,onSuspend:suspendRuntime,onResume:resumeRuntime,onPageHideFinal:teardown});
 document.documentElement.classList.toggle("vegas-page-hidden",hidden());
