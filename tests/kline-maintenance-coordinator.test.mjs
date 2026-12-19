@@ -98,7 +98,7 @@ test("a failed backfill is surfaced without starting a second data patrol",async
 });
 
 
-test("distinct queued repair targets are promoted to one full integrity patrol",async()=>{
+test("distinct queued repair targets remain separate targeted repairs",async()=>{
   const gate=deferred(),calls=[];
   const controller={suspend(){},resume(){},destroy(){}};
   const backfill={requestRepair(reason,key){
@@ -112,7 +112,7 @@ test("distinct queued repair targets are promoted to one full integrity patrol",
   gate.resolve({failed:0});
   await first;
   await new Promise(resolve=>setImmediate(resolve));
-  assert.deepEqual(calls,[["open",undefined],["integrity-mismatch",undefined]]);
+  assert.deepEqual(calls,[["open",undefined],["integrity-mismatch","series-A"],["integrity-mismatch","series-B"]]);
   coordinator.destroy();
 });
 
