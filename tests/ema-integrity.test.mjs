@@ -51,6 +51,22 @@ test("incremental realtime EMA is numerically identical to a full V13-style clos
       else assert.ok(Math.abs(actual-target)<1e-10,"EMA"+period+" index "+index+" must match a full rebuild");
     }
   }
+  // The longest EMA must seed exactly when the rollover closes its first required candle.
+  const seedPreviousRows=Array.from({length:EMA_PERIODS.at(-1)},(_,index)=>{
+    const t=bucket-step-(EMA_PERIODS.at(-1)-1-index)*step,c=120+index*0.11+(index%5)*0.2;
+    return {t,o:c,h:c+1,l:c-1,c,v:8};
+  });
+  const seedNextRows=[...seedPreviousRows,{t:bucket,o:240,h:241,l:239,c:240,v:8}];
+  const seedPrior=calculateEmaRows(seedPreviousRows,tf,beforeBoundary);
+  const seedPreviousValues=Object.fromEntries(EMA_PERIODS.map(period=>[
+    String(period),Array.from(seedPrior.get(period),value=>Number.isFinite(value)?value:null)
+  ]));
+  const seeded=buildIncrementalRealtimeEmaValues(seedPreviousRows,seedNextRows,tf,seedPreviousValues,afterBoundary);
+  const seededFull=calculateEmaRows(seedNextRows,tf,afterBoundary);
+  for(const period of EMA_PERIODS){
+    const expected=Array.from(seededFull.get(period),value=>Number.isFinite(value)?value:null);
+    assert.deepEqual(seeded[String(period)],expected,"EMA"+period+" must match the full rebuild at its first valid seed boundary");
+  }
 });
 
 test("all seven EMA periods use SMA seed and the standard recursive EMA formula", () => {
