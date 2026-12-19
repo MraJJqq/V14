@@ -11,7 +11,7 @@ test("page resume restores live updates and runs the lifecycle backfill once wit
   assert.ok(resume, "runtime resume handler must remain explicit");
   assert.ok(resume.indexOf("maintenance.resume()") < resume.indexOf("subscriptionManager?.resume()"));
   assert.doesNotMatch(runtime, /suppressResumeResync|websocket-reconnect/);
-  assert.match(runtime, /onResync:\(\)=>\{void controller\.resyncLatest\(\)\}/,
+  assert.ok(runtime.includes("onResync:()=>{void controller.resyncLatest();void refreshCardQuotes()}"),
     "WebSocket reconnect must run latest-only calibration, not another historical backfill path");
   assert.match(controller, /async function resyncLatest\(\)/);
 });
