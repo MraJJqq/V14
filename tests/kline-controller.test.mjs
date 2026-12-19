@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import "fake-indexeddb/auto";
 
-const { buildPatrolPlan, createGateKlineController, emaCandlesForRender, expectedLatestCandleTimestamp, findCandleGaps, findRealtimeCandleGaps, findMissingRangeTimestamps, isValidCandle, GATE_REQUEST_TIMEOUT_MS, hasLatestCoverage, historyRetryDelay, mergePendingWriteRows, mergeCandleRows, candleSourceWins, isHistoryCacheConsistent, areCandleSeriesEqual, isHistorySnapshotVerified, inspectCandleCacheIntegrity, isValidEmaRecord } = await import("../kline/gate-kline-controller.js");
+const { buildPatrolPlan, createGateKlineController, emaCandlesForRender, expectedLatestCandleTimestamp, findCandleGaps, findRealtimeCandleGaps, findMissingRangeTimestamps, isValidCandle, GATE_REQUEST_TIMEOUT_MS, hasLatestCoverage, historyRetryDelay, mergePendingWriteRows, mergeCandleRows, candleSourceWins, isHistoryCacheConsistent, areCandleSeriesEqual, isHistorySnapshotVerified, inspectCandleCacheIntegrity, isValidEmaRecord, buildLatestResyncTarget } = await import("../kline/gate-kline-controller.js");
 const { websocketReconnectDelay } = await import("../kline/gate-websocket-subscriptions.js");
 const { sameEmaCandleSeries } = await import("../kline/v9-vegas-ema.js");
 const hour = 3600;
@@ -999,4 +999,11 @@ test("EMA incremental updates reject records with invalid value signatures",()=>
  record.e12=97;
  assert.equal(isValidEmaRecord(record,key,timestamp,100),false);
  assert.equal(isValidEmaRecord(record,key,timestamp,101),false);
+});
+
+test("controller latest resync is scoped to the active Gate series",()=>{
+ const target=buildLatestResyncTarget("BTC_USDT","1H");
+ assert.deepEqual({contract:target.contract,timeframe:target.timeframe,key:target.key},{contract:"BTC_USDT",timeframe:"1H",key:"gate-usdt:BTC_USDT:1H"});
+ assert.match(target.url,/interval=1h&limit=3/);
+ assert.equal(buildLatestResyncTarget("BTC_USDT","invalid"),null);
 });
