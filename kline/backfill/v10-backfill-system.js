@@ -186,7 +186,7 @@ export function hasVerifiedCompletedHistory(task,meta,key,tf,rawRows){
  }
 
 export function createV10BackfillSystem({instruments=[],onState=()=>{},onSeriesUpdated=()=>{},verifySeries=async()=>true,isHidden=()=>document.hidden}={}){
- let stopped=false,running=false,paused=false,runPromise=null,abort=null,retryTimer=0,retryAt=0,lockTimer=0,leaseLost=false,engineAttempt=0,rerunRequested=false,rerunTargetKey=null,rerunReason="manual-refresh";
+ let stopped=false,running=false,paused=false,runPromise=null,abort=null,retryTimer=0,retryAt=0,lockTimer=0,leaseLost=false,engineAttempt=0,rerunRequested=false,rerunFullScan=false,rerunTargetKeys=new Set(),rerunReason="manual-refresh";
  const LIFECYCLE_KEY="vegas-v14-backfill-lifecycle-v2";
  let resumeWindow=null;
  function readLifecycleMarker(){try{const value=JSON.parse(localStorage.getItem(LIFECYCLE_KEY)||"null");return value&&(Number.isFinite(value.backgroundAt)||Number.isFinite(value.completedThrough))?value:null}catch(_){return null}}
@@ -232,7 +232,11 @@ export function createV10BackfillSystem({instruments=[],onState=()=>{},onSeriesU
    const invalidRawRows=rawRows.filter(row=>!isValidCandle(row,tf)||row?.id!==key+"|"+Number(row?.t)||row?.series!==key);
    if(invalidRawRows.length||structuralMismatch){
      if(shouldRunFullHistoryAudit({invalidRowCount:invalidRawRows.length,rowKeyMismatch,metadataBoundsMismatch,metadataCountMismatch,internalGapCount}))forceFullHistoryAudit=true;
-    await new Promise((resolve,reject)=>{let tx;try{tx=marketDB.transaction([ROWS,META],"readwrite")}catch(error){reject(error);return}const store=tx.objectStore(ROWS);for(const row of invalidRawRows)store.delete(row.id);const patch=structuralMismatch?{historyComplete:false,historyBoundaryReached:false,historyBoundaryStatus:"cache-integrity-mismatch",historyBoundaryProof:null,latestGapStatus:"pending",requestStatus:"cache-integrity-mismatch",cacheIntegrityStatus:"mismatch",structureVerified:false}:{cacheIntegrityStatus:"verified",structureVerified:true,cacheIntegrityIssues:[]};tx.objectStore(META).put({...meta,id:key,...patch,candleCount:rows.length,oldestTimestamp:rows[0]?.t??null,newestTimestamp:rows.at(-1)?.t??null,updatedAt:Date.now(),metadataReconciledAt:Date.now()});tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(tx.error||new Error("K-line metadata reconciliation failed"))});
+    // The history-boundary proof describes the oldest available exchange candle.
+    // A missing candle inside an otherwise intact series does not invalidate that
+    // independent proof and must not turn a targeted gap repair into a full-history audit.
+    const boundaryProofValid=isVerifiedHistoryBoundary(meta,key,rows,tf);
+    await new Promise((resolve,reject)=>{let tx;try{tx=marketDB.transaction([ROWS,META],"readwrite")}catch(error){reject(error);return}const store=tx.objectStore(ROWS);for(const row of invalidRawRows)store.delete(row.id);const patch=structuralMismatch?{historyComplete:false,historyBoundaryReached:boundaryProofValid,historyBoundaryStatus:boundaryProofValid?(meta.historyBoundaryStatus||"verified-existing-proof"):"cache-integrity-mismatch",historyBoundaryProof:boundaryProofValid?meta.historyBoundaryProof:null,latestGapStatus:"pending",requestStatus:"cache-integrity-mismatch",cacheIntegrityStatus:"mismatch",structureVerified:false}:{cacheIntegrityStatus:"verified",structureVerified:true,cacheIntegrityIssues:[]};tx.objectStore(META).put({...meta,id:key,...patch,candleCount:rows.length,oldestTimestamp:rows[0]?.t??null,newestTimestamp:rows.at(-1)?.t??null,updatedAt:Date.now(),metadataReconciledAt:Date.now()});tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(tx.error||new Error("K-line metadata reconciliation failed"))});
     meta=await readOne(marketDB,META,key)||meta;
    }
    initialFingerprint=(invalidRawRows.length||structuralMismatch)?"":fingerprintRows(rows);
@@ -475,7 +479,7 @@ export function createV10BackfillSystem({instruments=[],onState=()=>{},onSeriesU
       try{
        await writeTask(backDB,{id:task.key,...task,status:"running",historyCursor:task.historyCursor??prior?.historyCursor??null,result:prior?.result??null,previousStatus:prior?.status??null,updatedAt:Date.now()});
        taskStarted=true;
-       const result=await runTaskWithSeriesLease(task,backDB,marketDB,reason==="integrity-mismatch");
+       const result=await runTaskWithSeriesLease(task,backDB,marketDB,reason==="integrity-mismatch"&&!targetKey);
        if(result?.interrupted){
         await writeTask(backDB,{id:task.key,...task,status:"pending",historyCursor:task.historyCursor??prior?.historyCursor??null,updatedAt:Date.now()});
         return;
@@ -553,7 +557,13 @@ export function createV10BackfillSystem({instruments=[],onState=()=>{},onSeriesU
       if(lockTimer){clearInterval(lockTimer);lockTimer=0}
       if(lease&&backDB)try{await releaseLease(backDB,owner)}catch(_){}
       backDB?.close();marketDB?.close();running=false;abort=null;runPromise=null;
-      if(rerunRequested&&canSchedule()){const rerunKey=rerunTargetKey,nextReason=rerunReason;rerunRequested=false;rerunTargetKey=null;rerunReason="manual-refresh";queueMicrotask(()=>{if(canSchedule())void start(nextReason,rerunKey)})}
+      if(rerunRequested&&canSchedule()){
+       const nextReason=rerunReason;
+       const rerunKey=rerunFullScan?null:(rerunTargetKeys.values().next().value??null);
+       if(rerunFullScan){rerunFullScan=false;rerunTargetKeys.clear();rerunRequested=false;rerunReason="manual-refresh"}
+       else{if(rerunKey!==null)rerunTargetKeys.delete(rerunKey);rerunRequested=rerunTargetKeys.size>0;if(!rerunRequested)rerunReason="manual-refresh"}
+       queueMicrotask(()=>{if(canSchedule())void start(nextReason,rerunKey)})
+      }
       if(leaseLost&&canSchedule())scheduleRetry(30000);
      }
   })();return runPromise;
@@ -563,11 +573,10 @@ export function createV10BackfillSystem({instruments=[],onState=()=>{},onSeriesU
   if(running){
    if(reason==="integrity-mismatch"||reason==="manual-refresh"){
     const priority=value=>value==="integrity-mismatch"?2:1;
-    if(!rerunRequested){rerunRequested=true;rerunReason=reason;rerunTargetKey=targetKey}
-    else{
-     if(priority(reason)>priority(rerunReason))rerunReason=reason;
-     if(targetKey===null||rerunTargetKey===null||targetKey!==rerunTargetKey)rerunTargetKey=null;
-    }
+    if(!rerunRequested){rerunRequested=true;rerunReason=reason}
+    else if(priority(reason)>priority(rerunReason))rerunReason=reason;
+    if(targetKey===null||targetKey===undefined){rerunFullScan=true;rerunTargetKeys.clear()}
+    else if(!rerunFullScan)rerunTargetKeys.add(targetKey);
    }
    return runPromise;
   }

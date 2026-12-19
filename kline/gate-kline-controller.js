@@ -222,6 +222,12 @@ export function calculateEmaRows(rows,tf,now=Date.now()){
   return [period,values];
  }));
 }
+function buildRealtimeEmaValues(rows,tf,now=Date.now()){
+ const calculated=calculateEmaRows(rows,tf,now);
+ return Object.fromEntries(EMA_PERIODS.map(period=>[
+  String(period),Array.from(calculated.get(period)||[],value=>Number.isFinite(value)?value:null)
+ ]));
+}
 async function ensureEmaSeries(key,rows,db,snapshot=null){
  if(!Array.isArray(rows)||!rows.length||!db)return false;
  const tf=key.slice(key.lastIndexOf(":")+1);
@@ -737,7 +743,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
     const emaResult=await updateEmaCache(key,p.rows),snapshot=emaResult.snapshot||await read(key);
     if(emaResult.status==="failed")throw new Error("EMA persistence failed after K-line write");
     let emaValues=emaResult.values||null;
-    if(isActive(contract,timeframe)&&key===keyOf(contract,timeframe)&&canWork()){
+    if(isActive(contract,timeframe)&&key===keyOf(contract,timeframe)&&canWork()&&!pendingWrites.has(key)){
      if(emaResult.updated&&!emaValues){const db=await getDB();emaValues=db?await readEmaSeries(key,snapshot.candles,db):null;if(!emaValues)throw new Error("Active EMA display read failed after incremental update")}
      candles=merge(snapshot.candles||[]);loadedKey=key;complete=isHistorySnapshotVerified(snapshot,candles,timeframe);
      render(candles,selection,timeframe,emaValues||null,emaResult.deferred);
@@ -787,17 +793,33 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
   if(resyncPromise)return resyncPromise;
   if(!canWork())return false;
   const run=(async()=>{
-  const native=[["15m","15m"],["30m","30m"],["1H","1h"],["4H","4h"],["8H","8h"]],jobs=[],series=[];
+  const native=[["15m","15m"],["30m","30m"],["1H","1h"],["4H","4h"],["8H","8h"]],series=[];
   for(const item of instruments){
    const nextContract=item.gateContract||String(item.contract||"").replace(/USDT$/,"_USDT");
    if(!nextContract)continue;
    for(const [tf,interval] of native){
     const key=keyOf(nextContract,tf),url=API+"/candlesticks?contract="+encodeURIComponent(nextContract)+"&interval="+interval+"&limit=3";
-    series.push({contract:nextContract,timeframe:tf,key});
-    jobs.push((async()=>{const rows=await request(url,tf,"latest",key);if(!rows.length)throw new Error("Reconnect calibration returned no valid candles");scheduleWrite(key,rows,false,"websocket-reconnect-latest-calibration");return true;})().catch(error=>{onState({contract:nextContract,timeframe:tf,key,status:"websocket-resync-failed",error:String(error?.message||error)});return false}));
+    series.push({contract:nextContract,timeframe:tf,key,url});
    }
   }
-  const outcomes=await Promise.all(jobs);
+  // Reconnect covers every subscribed series, but REST calibration is deliberately
+  // bounded to the same two-worker maintenance concurrency as historical repair.
+  const queue=series.slice(),outcomes=[];
+  async function resyncWorker(){
+   while(queue.length&&canWork()){
+    const item=queue.shift();
+    try{
+     const rows=await request(item.url,item.timeframe,"latest",item.key);
+     if(!rows.length)throw new Error("Reconnect calibration returned no valid candles");
+     scheduleWrite(item.key,rows,false,"websocket-reconnect-latest-calibration");
+     outcomes.push(true);
+    }catch(error){
+     outcomes.push(false);
+     onState({contract:item.contract,timeframe:item.timeframe,key:item.key,status:"websocket-resync-failed",error:String(error?.message||error)});
+    }
+   }
+  }
+  await Promise.all(Array.from({length:Math.min(2,queue.length)},()=>resyncWorker()));
   let writeResult=await flushPendingWrites();
   for(let attempt=0;attempt<5&&pendingWrites.size>0&&writeResult?.ok!==false;attempt++)writeResult=await flushPendingWrites();
   let gapSeries=0;
@@ -822,11 +844,20 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
   if(!normalized.length)return false;
   const receivedAt=sourceTimestamp(),incoming=normalized.map(row=>({...row,_wsReceivedAt:receivedAt}));
   const key=keyOf(nextContract,tf);
-  // Stage the incoming rows; K-line and EMA are painted together after the
-  // persisted EMA update has completed for this exact candle snapshot.
   if(contract===nextContract&&timeframe===tf){
+   const previousLatest=loadedKey===key?(candles.at(-1)?.t??0):0;
    candles=loadedKey===key?retainActiveRows(nextContract,tf,merge(candles,incoming)):merge(incoming);
    loadedKey=key;
+   const displayRows=normalize(candles,tf),candleRolled=(displayRows.at(-1)?.t??0)>previousLatest;
+   // Match V13: paint K immediately and advance the closed-candle EMA on rollover.
+   // Neither IndexedDB persistence nor background repair may delay either display.
+   frame?.contentWindow?.setCandles?.(displayRows,{preserveViewport:true});
+   if(candleRolled){
+    const emaValues=buildRealtimeEmaValues(displayRows,tf);
+    frame?.contentWindow?.setVegasEmaCandles?.(displayRows,emaValues,false);
+   }else{
+    frame?.contentWindow?.setVegasEmaCandles?.(displayRows,null,true);
+   }
   }
   scheduleWrite(key,incoming,false,"websocket-global-update");
   return true;

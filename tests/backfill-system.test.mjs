@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import "fake-indexeddb/auto";
-import { createV10BackfillSystem, fetchRange, hasVerifiedCompletedHistory, isVerifiedHistoryBoundary, repairSparseRangeGaps } from "../kline/backfill/v10-backfill-system.js";
+import { createV10BackfillSystem, fetchRange, hasVerifiedCompletedHistory, isVerifiedHistoryBoundary, repairSparseRangeGaps, shouldRunFullHistoryAudit } from "../kline/backfill/v10-backfill-system.js";
 import { createKlineMaintenanceCoordinator } from "../kline/maintenance-coordinator.js";
 import { createGateKlineController, expectedLatestCandleTimestamp } from "../kline/gate-kline-controller.js";
 
@@ -18,6 +18,15 @@ test("historical completion requires a series-bound proof anchored to the actual
  assert.equal(isVerifiedHistoryBoundary({...meta,historyBoundaryProof:legacyProof},key,[candle(oldest)],tf),false,"legacy single-round Gate boundary proofs must be rechecked");
  assert.equal(isVerifiedHistoryBoundary({...meta,historyBoundaryProof:{...proof,timeframe:"1H"}},key,[candle(oldest)],tf),false);
  assert.equal(isVerifiedHistoryBoundary({historyBoundaryReached:true,historyBoundaryStatus:proof.method},key,[candle(oldest)],tf),false);
+});
+
+test("a local gap stays a targeted repair; only structural corruption requires a full source audit",()=>{
+ assert.equal(shouldRunFullHistoryAudit({internalGapCount:2}),false);
+ assert.equal(shouldRunFullHistoryAudit({metadataCountMismatch:true,internalGapCount:2}),false);
+ assert.equal(shouldRunFullHistoryAudit({metadataCountMismatch:true,internalGapCount:0}),true);
+ assert.equal(shouldRunFullHistoryAudit({invalidRowCount:1}),true);
+ assert.equal(shouldRunFullHistoryAudit({rowKeyMismatch:true}),true);
+ assert.equal(shouldRunFullHistoryAudit({forceSourceAudit:true}),true);
 });
 const hour=3600;
 const candle = (t, close=101) => [t, 5, close, close+2, close-2, close-1];
@@ -172,6 +181,47 @@ test("interrupted routine revalidation preserves an existing verified history st
 
 
 
+
+test("targeted internal-gap repair preserves a valid history-boundary proof without a full-history audit",async()=>{
+ const contract="SIM_TARGETED_GAP_USDT",key="gate-usdt:"+contract+":1H",now=Date.now(),latest=expectedLatestCandleTimestamp("1H",now),oldest=latest-11*hour,missing=latest-5*hour;
+ const rows=Array.from({length:12},(_,index)=>oldest+index*hour).filter(timestamp=>timestamp!==missing).map(timestamp=>candle(timestamp));
+ const proof={version:2,seriesKey:key,timeframe:"1H",oldestTimestamp:oldest,method:"gate-api-empty-multi-window-confirmed",firstVerifiedAt:now-60000,verifiedAt:now,confirmationRounds:2,probeWindows:[{from:oldest-100*hour,to:oldest-1},{from:oldest-200*hour,to:oldest-100*hour-1}],emptyWindows:2};
+ const market=await openMarketDB(),tx=market.transaction(["candleRows","seriesMeta"],"readwrite");
+ for(const row of rows)tx.objectStore("candleRows").put({id:key+"|"+row[0],series:key,t:row[0],v:row[1],c:row[2],h:row[3],l:row[4],o:row[5]});
+ tx.objectStore("seriesMeta").put({id:key,historyComplete:true,historyBoundaryReached:true,historyBoundaryStatus:proof.method,historyBoundaryProof:proof,latestGapStatus:"clear",candleCount:12,oldestTimestamp:oldest,newestTimestamp:latest,cacheIntegrityStatus:"verified",structureVerified:true,requestStatus:"history-complete-verified"});
+ await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(tx.error)});market.close();
+ const back=await openBackfillDB(),taskTx=back.transaction(["tasks","staging","locks"],"readwrite");
+ taskTx.objectStore("tasks").put({id:key,key,symbol:"SIM_TARGETED_GAP",contract,timeframe:"1H",status:"completed",attempt:0,result:{boundaryReached:true}});
+ taskTx.objectStore("locks").clear();await new Promise((resolve,reject)=>{taskTx.oncomplete=resolve;taskTx.onerror=taskTx.onabort=()=>reject(taskTx.error)});back.close();
+ const oldFetch=globalThis.fetch;let boundaryAuditRequests=0,targetedRequests=0;
+ globalThis.fetch=async input=>{
+  const url=new URL(String(input)),from=Number(url.searchParams.get("from")),to=Number(url.searchParams.get("to"));
+  if(Number.isFinite(from)&&Number.isFinite(to)){
+   if(from<=oldest&&to>=latest){boundaryAuditRequests++;return response(rows.map(row=>row))}
+   if(to<oldest){boundaryAuditRequests++;return response([])}
+   if(from===missing&&to===missing){targetedRequests++;return response([candle(missing)])}
+  }
+  return response([]);
+ };
+ const system=createV10BackfillSystem({instruments:[{symbol:"SIM_TARGETED_GAP",gateContract:contract}],isHidden:()=>false,verifySeries:async()=>({emaUpdated:true,emaVerified:true}),onSeriesUpdated:async()=>({emaUpdated:true,emaVerified:true})});
+ try{
+  const result=await system.requestRepair("integrity-mismatch",key);
+  assert.equal(result.failed,0,JSON.stringify(result));
+  assert.equal(targetedRequests,1,"only the missing candle range should be requested");
+  assert.equal(boundaryAuditRequests,0,"an intact oldest-boundary proof must prevent a full historical source audit");
+  const meta=await readOne("seriesMeta",key);
+  assert.equal(meta.historyBoundaryReached,true);
+  assert.equal(meta.historyComplete,true);
+ }finally{
+  system.destroy();globalThis.fetch=oldFetch;
+  const cleanMarket=await openMarketDB();await clearMarketSeries(cleanMarket,[key]);cleanMarket.close();
+  const cleanBack=await openBackfillDB(),cleanTx=cleanBack.transaction(["tasks","staging","locks"],"readwrite");
+  cleanTx.objectStore("tasks").delete(key);cleanTx.objectStore("locks").delete(key);
+  const staged=cleanTx.objectStore("staging").index("series").getAll(key);
+  staged.onsuccess=()=>{for(const row of staged.result||[])cleanTx.objectStore("staging").delete(row.id)};
+  await new Promise((resolve,reject)=>{cleanTx.oncomplete=resolve;cleanTx.onerror=cleanTx.onabort=()=>reject(cleanTx.error)});cleanBack.close();
+ }
+});
 test("backfill exposes only the independent historical lifecycle", () => {
  const system=createV10BackfillSystem({instruments:[],isHidden:()=>false});
  assert.equal(typeof system.start,"function");

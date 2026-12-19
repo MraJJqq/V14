@@ -499,7 +499,9 @@ test("cache integrity mismatches request targeted serialized history repair", as
   assert.doesNotMatch(runtime, /s\.status==="ema-cache-write-failed"\)\s*&&!destroyed/);
   assert.match(runtime, /function runKlineMaintenance\(\)\{[^}]*maintenance\.run\("open"\)/);
   assert.match(backfill, /function requestRepair\(reason="scheduled",targetKey=null\)[\s\S]*?reason==="integrity-mismatch"\|\|reason==="manual-refresh"/);
-  assert.match(backfill, /if\(rerunRequested&&canSchedule\(\)\)\{const rerunKey=rerunTargetKey,nextReason=rerunReason;rerunRequested=false;rerunTargetKey=null;rerunReason="manual-refresh";queueMicrotask/);
+  assert.match(backfill, /if\(rerunRequested&&canSchedule\(\)\)\{\s*const nextReason=rerunReason;\s*const rerunKey=rerunFullScan\?null:\(rerunTargetKeys\.values\(\)\.next\(\)\.value\?\?null\);/);
+  assert.match(backfill, /rerunTargetKeys\.add\(targetKey\)/);
+  assert.match(backfill, /rerunFullScan=true/);
 });
  
 test("card ticker updates share K-line lifecycle and REST is fallback-only", async () => {
