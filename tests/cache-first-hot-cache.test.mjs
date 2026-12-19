@@ -64,3 +64,11 @@ test("routine EMA persistence does not discard a matching realtime hot cache",as
  assert.match(flush[0],/if\(emaValues\)setHotEma\(key,candles,emaValues,closedEmaSourceSignature\(candles,timeframe\)\)/,
   "after IndexedDB refresh, hot EMA must be rebound to the exact active candle array");
 });
+
+
+test("EMA rollover validates the prior closed-candle signature before using incremental values",async()=>{
+ const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
+ assert.match(source,/function getHotEmaForRollover\(key,rows,tf\)\{[\s\S]*?entry\.signature!==closedEmaSourceSignature\(rows\.slice\(0,-1\),tf\)/);
+ assert.match(source,/const previousEma=candleRolled\?getHotEmaForRollover\(key,previousRows,tf\):getHotEma\(key,previousRows\)/,
+  "same-candle ticks may reuse the row-bound cache, but a rollover must verify its closed source");
+});
