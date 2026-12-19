@@ -11,6 +11,11 @@ function emaRecordSignature(record){
  }
  return (a>>>0).toString(36)+":"+(b>>>0).toString(36);
 }
+export function isValidEmaRecord(record,key,timestamp,sourceClose){
+ if(!record||record.id!==key+"|"+timestamp||record.series!==key||record.t!==timestamp||record.sourceClose!==sourceClose||
+    record.valueSignature!==emaRecordSignature(record))return false;
+ return EMA_PERIODS.every(period=>{const value=record["e"+period];return value===null||(Number.isFinite(value)&&value>0)});
+}
 function hasCurrentEmaPeriods(meta){return Array.isArray(meta?.periods)&&meta.periods.length===EMA_PERIODS.length&&EMA_PERIODS.every((period,index)=>meta.periods[index]===period)}
 const TIMEFRAMES=Object.freeze(["15m","30m","1H","4H","8H"]);
 const ACTIVE_TIMEFRAMES=Object.freeze(["15m","30m","1H","4H","8H"]);
@@ -426,7 +431,7 @@ async function updateLatestEma(key,rows,db,snapshot=null){
     if(!rolloverCompatible){full();return}
     const applyRollover=record=>{
      const needsPrior=closedCount>Math.min(...EMA_PERIODS);
-     if(needsPrior&&(!record||!prior||record.id!==key+"|"+priorTime||record.series!==key||record.t!==priorTime||record.sourceClose!==prior.c)){full();return}
+     if(needsPrior&&(!prior||!isValidEmaRecord(record,key,priorTime,prior.c))){full();return}
      const priorValues=Object.fromEntries(EMA_PERIODS.map(period=>[String(period),record?.["e"+period]??null]));
      const tailValues=buildIncrementalRealtimeEmaTail(rows,priorValues,tf);
      if(!tailValues){full();return}
@@ -457,7 +462,7 @@ async function updateLatestEma(key,rows,db,snapshot=null){
     const latestReq=store.get(key+"|"+last.t);
     latestReq.onsuccess=()=>{
      const existing=latestReq.result;
-     if(!existing||existing.id!==key+"|"+last.t||existing.series!==key||existing.t!==last.t){full();return}
+     if(!isValidEmaRecord(existing,key,last.t,existing?.sourceClose)){full();return}
      store.put({...existing,sourceClose:last.c});
      metaStore.put({...meta,id:"ema|"+key,newestClose:last.c,newestCandleSnapshot:candleSnapshot(last),sourceSignature,closedSourceSignature:closedSignature,updatedAt:Date.now()});
     };
@@ -469,7 +474,7 @@ async function updateLatestEma(key,rows,db,snapshot=null){
    const previousTime=rows[rows.length-2]?.t,previousReq=previousTime?store.get(key+"|"+previousTime):null;
    const apply=record=>{
     const previous=rows[rows.length-2];
-    const validRecord=record&&record.id===key+"|"+previousTime&&record.series===key&&record.t===previousTime&&record.sourceClose===previous.c;
+    const validRecord=isValidEmaRecord(record,key,previousTime,previous.c);
     if(!validRecord){full();return}
     const periods=EMA_PERIODS,output={id:key+"|"+last.t,series:key,t:last.t,sourceClose:last.c};
     for(const period of periods){
