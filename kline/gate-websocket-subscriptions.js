@@ -27,19 +27,21 @@ export function createGateWebSocketSubscriptions({
  const plan=buildGateSubscriptionPlan(instruments),byKey=new Map(plan.map(item=>[item.interval+"|"+item.contract,item]));
  const tickerContracts=[...new Set(plan.map(item=>item.contract))],tickerContractSet=new Set(tickerContracts);
  let socket=null,started=false,destroyed=false,attempt=0,nextId=1,lastPongAt=0,connectedAt=0;
- let reconnectTimer=0,pingTimer=0,watchdogTimer=0,ackTimer=0,sendTimer=0,tickerWatchTimer=0;
- let pendingAcks=new Map(),acknowledged=0,connectionGeneration=0,hasReachedReady=false,tickerAcknowledged=false;
+ let reconnectTimer=0,pingTimer=0,watchdogTimer=0,ackTimer=0,sendTimer=0,tickerWatchTimer=0,tickerAckTimer=0,tickerRetryBatchTimer=0;
+ let pendingAcks=new Map(),acknowledged=0,connectionGeneration=0,hasReachedReady=false,tickerAcknowledged=false,tickerSubscribeId=0;
  const lastPush=new Map(),tickerLastSeen=new Map(),tickerStaleReported=new Set(),tickerRetryAt=new Map(),tickerRetryTimers=new Map();
  function clearTimers(){
   if(reconnectTimer)clearTimeoutImpl(reconnectTimer);
   if(ackTimer)clearTimeoutImpl(ackTimer);
   if(sendTimer)clearTimeoutImpl(sendTimer);
+  if(tickerAckTimer)clearTimeoutImpl(tickerAckTimer);
+  if(tickerRetryBatchTimer)clearTimeoutImpl(tickerRetryBatchTimer);
   if(pingTimer)clearIntervalImpl(pingTimer);
   if(watchdogTimer)clearIntervalImpl(watchdogTimer);
   if(tickerWatchTimer)clearIntervalImpl(tickerWatchTimer);
   for(const timer of tickerRetryTimers.values())clearTimeoutImpl(timer);
   tickerRetryTimers.clear();
-  reconnectTimer=ackTimer=sendTimer=pingTimer=watchdogTimer=tickerWatchTimer=0;
+  reconnectTimer=ackTimer=sendTimer=tickerAckTimer=tickerRetryBatchTimer=pingTimer=watchdogTimer=tickerWatchTimer=0;
  }
  function send(message){
   if(socket?.readyState!==WebSocketImpl.OPEN)return false;
@@ -55,6 +57,23 @@ export function createGateWebSocketSubscriptions({
   const delay=websocketReconnectDelay(attempt++);
   onState({status:"websocket-reconnect-scheduled",reason,retryInMs:delay,attempt});
   reconnectTimer=setTimeoutImpl(()=>{reconnectTimer=0;connect()},delay);
+ }
+ function subscribeTickerBatch(reason="retry"){
+  if(!started||destroyed||socket?.readyState!==WebSocketImpl.OPEN||!tickerContracts.length||tickerRetryBatchTimer)return;
+  tickerRetryBatchTimer=setTimeoutImpl(()=>{
+   tickerRetryBatchTimer=0;
+   if(!started||destroyed||socket?.readyState!==WebSocketImpl.OPEN)return;
+   tickerAcknowledged=false;tickerSubscribeId=nextId++;
+   send({id:tickerSubscribeId,time:Math.floor(Date.now()/1000),channel:TICKER_CHANNEL,event:"subscribe",payload:tickerContracts});
+   tickerAckTimer=setTimeoutImpl(()=>{
+    tickerAckTimer=0;
+    if(socket?.readyState===WebSocketImpl.OPEN&&!tickerAcknowledged){
+     onState({status:"websocket-ticker-ack-timeout",contracts:tickerContracts.length});
+     subscribeTickerBatch("ack-timeout");
+    }
+   },WS_SUBSCRIBE_ACK_TIMEOUT_MS);
+   onState({status:"websocket-ticker-subscribe-retry",reason});
+  },5000);
  }
  function resubscribeTicker(contract){
   if(!started||destroyed||socket?.readyState!==WebSocketImpl.OPEN||tickerRetryTimers.has(contract))return;
@@ -94,18 +113,22 @@ export function createGateWebSocketSubscriptions({
    connectedAt=Date.now();lastPongAt=connectedAt;pendingAcks.clear();acknowledged=0;tickerAcknowledged=false;
    tickerLastSeen.clear();tickerStaleReported.clear();tickerRetryAt.clear();
    for(const contract of tickerContracts)tickerLastSeen.set(contract,connectedAt);
-   const tickerId=nextId++;pendingAcks.set(tickerId,{kind:"ticker"});
-   if(!send({id:tickerId,time:Math.floor(Date.now()/1000),channel:TICKER_CHANNEL,event:"subscribe",payload:tickerContracts})){try{ws.close()}catch(_){}return}
+   tickerSubscribeId=nextId++;
+   send({id:tickerSubscribeId,time:Math.floor(Date.now()/1000),channel:TICKER_CHANNEL,event:"subscribe",payload:tickerContracts});
+   tickerAckTimer=setTimeoutImpl(()=>{
+    tickerAckTimer=0;
+    if(socket===ws&&!tickerAcknowledged){onState({status:"websocket-ticker-ack-timeout",contracts:tickerContracts.length});subscribeTickerBatch("initial-ack-timeout")}
+   },WS_SUBSCRIBE_ACK_TIMEOUT_MS);
    let index=0;
    const sendNext=()=>{
     if(socket!==ws||generation!==connectionGeneration||ws.readyState!==WebSocketImpl.OPEN||!started)return;
     if(index>=plan.length){
      ackTimer=setTimeoutImpl(()=>{
-      if(socket===ws&&pendingAcks.size){onState({status:"websocket-subscribe-ack-timeout",pending:pendingAcks.size,total:plan.length+1});try{ws.close()}catch(_){}}
+      if(socket===ws&&pendingAcks.size){onState({status:"websocket-subscribe-ack-timeout",pending:pendingAcks.size,total:plan.length});try{ws.close()}catch(_){}}
      },WS_SUBSCRIBE_ACK_TIMEOUT_MS);
      return;
     }
-    const sub=plan[index++],id=nextId++;pendingAcks.set(id,{kind:"candle",...sub});
+    const sub=plan[index++],id=nextId++;pendingAcks.set(id,sub);
     if(!send({id,time:Math.floor(Date.now()/1000),channel:CHANNEL,event:"subscribe",payload:[sub.interval,sub.contract]})){try{ws.close()}catch(_){}return}
     sendTimer=setTimeoutImpl(sendNext,25);
    };
@@ -118,20 +141,35 @@ export function createGateWebSocketSubscriptions({
    if(socket!==ws||!started)return;
    let message;try{message=JSON.parse(event.data)}catch(_){return}
    if(message.channel==="futures.pong"||message.event==="pong"){lastPongAt=Date.now();return}
-   if(message.event==="subscribe"&&(message.channel===CHANNEL||message.channel===TICKER_CHANNEL)){
+   if(message.event==="subscribe"&&message.channel===TICKER_CHANNEL){
+    if(message.error||message.result?.status==="error"){
+     tickerAcknowledged=false;onState({status:"websocket-ticker-subscribe-failed",error:message.error||message.result||message});
+     subscribeTickerBatch("subscribe-error");return;
+    }
+    if(Number(message.id)===tickerSubscribeId){
+     tickerAcknowledged=true;if(tickerAckTimer){clearTimeoutImpl(tickerAckTimer);tickerAckTimer=0}
+     onState({status:"websocket-ticker-subscription-ready",contracts:tickerContracts.length});
+    }
+    return;
+   }
+   if(message.event==="subscribe"&&message.channel===CHANNEL){
     const id=Number(message.id),sub=pendingAcks.get(id);
     if(message.error||message.result?.status==="error"){
      onState({status:"websocket-subscribe-failed",channel:message.channel,contract:sub?.contract||"",timeframe:sub?.timeframe||"",error:message.error||message.result||message});
      try{ws.close()}catch(_){}return;
     }
-    if(sub){pendingAcks.delete(id);acknowledged++;if(sub.kind==="ticker")tickerAcknowledged=true}
-    if(acknowledged===plan.length+1&&pendingAcks.size===0){
+    if(sub){pendingAcks.delete(id);acknowledged++}
+    if(acknowledged===plan.length&&pendingAcks.size===0){
      if(ackTimer){clearTimeoutImpl(ackTimer);ackTimer=0}
-     onState({status:"websocket-subscriptions-ready",subscriptions:plan.length,tickerSubscriptions:tickerContracts.length,total:acknowledged});
+     onState({status:"websocket-subscriptions-ready",subscriptions:plan.length,tickerSubscriptions:tickerContracts.length,tickerAcknowledged});
      const reconnected=hasReachedReady;hasReachedReady=true;
      if(reconnected){try{onResync({reconnected:true,subscriptions:plan.length,tickerSubscriptions:tickerContracts.length})}catch(error){onState({status:"websocket-resync-callback-failed",error:String(error?.message||error)})}}
     }
     return;
+   }
+   if(message.event==="error"&&message.channel===TICKER_CHANNEL){
+    tickerAcknowledged=false;onState({status:"websocket-ticker-server-error",error:message.error||message.result||message});
+    subscribeTickerBatch("server-error");return;
    }
    if(message.event==="error"){onState({status:"websocket-server-error",error:message.error||message.result||message});try{ws.close()}catch(_){}return}
    if(message.channel===TICKER_CHANNEL&&message.event==="update"&&Array.isArray(message.result)){
@@ -164,5 +202,5 @@ export function createGateWebSocketSubscriptions({
  function suspend(){if(destroyed)return;started=false;closeSocket("page-hidden")}
  function resume(){if(destroyed)return false;if(started&&socket)return true;started=true;connect();return true}
  function destroy(){if(destroyed)return;started=false;destroyed=true;closeSocket("destroyed")}
- return Object.freeze({start,suspend,resume,destroy,get state(){return Object.freeze({started,destroyed,connected:!!socket&&socket.readyState===WebSocketImpl.OPEN,subscriptions:plan.length,tickerSubscriptions:tickerContracts.length,expectedSubscriptions:plan.length+1,acknowledged,pendingAcks:pendingAcks.size,tickerAcknowledged,reconnectAttempt:attempt})}});
+ return Object.freeze({start,suspend,resume,destroy,get state(){return Object.freeze({started,destroyed,connected:!!socket&&socket.readyState===WebSocketImpl.OPEN,subscriptions:plan.length,tickerSubscriptions:tickerContracts.length,expectedSubscriptions:plan.length,acknowledged,pendingAcks:pendingAcks.size,tickerAcknowledged,reconnectAttempt:attempt})}});
 }
