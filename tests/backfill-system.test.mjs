@@ -218,7 +218,7 @@ test("independent backfill repairs incomplete periods, preserves valid rows, and
   assert.ok(events.some(event=>event.status==="backfill-series-failed"&&event.retryPending===true),"a single patrol must leave an unconfirmed Gate history boundary pending");
   try{
    for(let pass=1;pass<=5&&new Set(events.filter(event=>event.status==="backfill-series-completed").map(event=>event.timeframe)).size<5;pass++){
-    // Advance the independent boundary proof while keeping the 2H test bucket fixed.
+    // Advance the independent boundary proof while keeping the test clock stable.
     Date.now=()=>stableNow+pass*60000;
     await system.start();
    }
