@@ -324,7 +324,6 @@ async function ensureEmaSeries(key,rows,db,snapshot=null){
 }
 async function readEmaSeries(key,rows,db,verifyCalculation=false){
  if(!Array.isArray(rows)||!rows.length||!db)return null;
- if(!verifyCalculation)return readEmaDisplayCache(key,rows,db);
  const tf=key.slice(key.lastIndexOf(":")+1);
  return new Promise(resolve=>{
   let tx,meta=null,records=null,ready=0,finished=false;
@@ -369,14 +368,15 @@ function getHotEma(key,rows){const entry=EMA_DISPLAY_HOT_CACHE.get(key);if(!entr
 function getHotEmaForSource(key,rows,tf){const entry=EMA_DISPLAY_HOT_CACHE.get(key);if(!entry||entry.rows.length!==rows.length||entry.rows.some((row,index)=>row.t!==rows[index].t)||entry.signature!==closedEmaSourceSignature(rows,tf)){EMA_DISPLAY_HOT_CACHE.delete(key);return null}EMA_DISPLAY_HOT_CACHE.delete(key);EMA_DISPLAY_HOT_CACHE.set(key,entry);return entry.values}
 function getHotEmaForRollover(key,rows,tf){const entry=EMA_DISPLAY_HOT_CACHE.get(key);if(!entry||rows.length<2||entry.rows.length!==rows.length||entry.rows.some((row,index)=>row.t!==rows[index].t)||entry.signature!==closedEmaSourceSignature(rows.slice(0,-1),tf)){EMA_DISPLAY_HOT_CACHE.delete(key);return null}EMA_DISPLAY_HOT_CACHE.delete(key);EMA_DISPLAY_HOT_CACHE.set(key,entry);return entry.values}
 function setHotEma(key,rows,values,signature){if(!Array.isArray(rows)||typeof signature!=="string"||!signature){EMA_DISPLAY_HOT_CACHE.delete(key);return}EMA_DISPLAY_HOT_CACHE.delete(key);EMA_DISPLAY_HOT_CACHE.set(key,{signature,rows,values});while(EMA_DISPLAY_HOT_CACHE.size>8)EMA_DISPLAY_HOT_CACHE.delete(EMA_DISPLAY_HOT_CACHE.keys().next().value)}
-async function readEmaDisplayCacheForSelection(key,{getDB,getHotSeries,rows:providedRows=null,dbPromise=null}){
+async function readEmaDisplayCacheForSelection(key,{getDB,getHotSeries}){
  const hotSeries=getHotSeries(key),hotRows=Array.isArray(hotSeries?.candles)?hotSeries.candles:null;
+ const hotValues=hotRows?.length?getHotEma(key,hotRows):null;
+ if(hotValues)return {rows:hotRows,values:hotValues,source:"memory"};
+ const db=await getDB();if(!db)return null;
  const tf=key.slice(key.lastIndexOf(":")+1);
- const rows=normalize(Array.isArray(providedRows)?providedRows:(hotRows||[]),tf);
+ const snapshot=hotRows?{candles:hotRows}:await read(key);
+ const rows=normalize(snapshot?.candles||[],tf);
  if(!rows.length)return null;
- const hotValues=getHotEma(key,rows);
- if(hotValues)return {rows,values:hotValues,source:"memory"};
- const db=await (dbPromise||getDB());if(!db)return null;
  const values=await readEmaDisplayCache(key,rows,db);
  return values?{rows,values,source:"indexeddb"}:null;
 }
@@ -401,11 +401,10 @@ async function readEmaDisplayCache(key,rows,db){
  });
 }
 async function loadOrRebuildEmaSeries(key,rows,snapshot,db,cachedValues=null,cacheWasRead=false){
- let values=cacheWasRead?cachedValues:await readEmaSeries(key,rows,db);
  const tf=key.slice(key.lastIndexOf(":")+1);
- if(values||!db||!isEmaLocalSourceReady(snapshot,rows,tf))return values;
+ if(!db||!isEmaLocalSourceReady(snapshot,rows,tf))return cachedValues;
  const rebuilt=await ensureEmaSeries(key,rows,db,snapshot);
- if(!rebuilt)return null;
+ if(!rebuilt)return cachedValues;
  return readEmaSeries(key,rows,db,true);
 }
 async function updateLatestEma(key,rows,db,snapshot=null){
@@ -896,9 +895,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
   const w=frame?.contentWindow;if(!w)return false;
   const sourceRows=normalize(rows,tf),displayRows=normalize(sourceRows,tf),emaRows=emaCandlesForRender(sourceRows,displayRows,false);
   const hasEma=!!emaValues&&typeof emaValues==="object"&&!Array.isArray(emaValues),sameSeries=loadedKey===keyOf(contract,tf);
-  if(hasEma){w.setCandles?.(displayRows,{preserveViewport});w.setVegasEmaCandles?.(emaRows,emaValues,false)}
-  else if(preserveEma&&sameSeries){w.setCandles?.(displayRows,{preserveViewport});w.setVegasEmaCandles?.(emaRows,null,true)}
-  else{w.setVegasEmaCandles?.([],{ },false);w.setCandles?.(displayRows,{preserveViewport});w.setVegasEmaCandles?.(emaRows,null,false)}
+  if(hasEma){w.setCandles?.(displayRows,{preserveViewport});w.setVegasEmaCandles?.(emaRows,emaValues,false)}else if(preserveEma&&sameSeries){w.setCandles?.(displayRows,{preserveViewport});w.setVegasEmaCandles?.(emaRows,null,true)}else{w.setVegasEmaCandles?.([],{ },false);w.setCandles?.(displayRows,{preserveViewport});w.setVegasEmaCandles?.(emaRows,null,false)}
   const closedCount=displayRows.reduce((count,row)=>count+(isClosedCandle(row,tf)?1:0),0);
   const historyStatus=complete?(closedCount>=Math.max(...EMA_PERIODS)?"ready":"exchange-history-exhausted"):"incomplete";
   w.setHistoryStatus?.(symbol,closedCount,Boolean(complete),historyStatus,null,tf);
@@ -1022,15 +1019,15 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
   try{
    // K-line cache is the first display source. EMA cache lookup and validation
    // continue independently and must never delay the initial K-line render.
+   const cachedEmaPromise=readEmaDisplayCacheForSelection(key,{getDB,getHotSeries}).catch(error=>{
+    onState({symbol:nextSymbol,contract:c,timeframe:tf,status:"ema-cache-read-failed",error:String(error?.message||error)});
+    return null;
+   });
    const cached=await read(key);
    if(!current(token)||!canWork())return false;
    const cachedRows=Array.isArray(cached.candles)?cached.candles:[];
    const displayRows=cachedRows;
    const displayDBPromise=displayRows.length?getDB():Promise.resolve(null);
-   const cachedEmaPromise=displayRows.length?readEmaDisplayCacheForSelection(key,{getDB,getHotSeries,rows:displayRows,dbPromise:displayDBPromise}).catch(error=>{
-    onState({symbol:nextSymbol,contract:c,timeframe:tf,status:"ema-cache-read-failed",error:String(error?.message||error)});
-    return null;
-   }):Promise.resolve(null);
    if(cachedRows.length){
     candles=sameSelectedSeries?candles:cachedRows;
     loadedKey=key;
