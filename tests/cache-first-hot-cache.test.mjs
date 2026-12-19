@@ -77,3 +77,15 @@ test("EMA rollover validates the prior closed-candle signature before using incr
  assert.match(source,/const previousEma=candleRolled\?getHotEmaForRollover\(key,previousRows,tf\):null/,
   "same-candle ticks do not need to read or rebuild EMA; a rollover validates the closed source");
 });
+
+
+test("same-candle WebSocket writes skip EMA persistence and reuse the cached closed-candle values",async()=>{
+ const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
+ const flush=source.match(/async function flushPendingWrites\(\)[\s\S]*?\n async function request/);
+ assert.ok(flush,"realtime persistence flush must exist");
+ assert.match(flush[0],/sameCandleRealtimeWrite\?\{status:"unchanged",updated:false,deferred:false,snapshot:await read\(key\)\}:await updateEmaCache\(key,p\.rows\)/,
+  "EMA cache writes are skipped when the incoming push updates the same still-current candle timestamp");
+ assert.match(flush[0],/sameCandleRealtimeWrite\|\|sameEmaSourceRows\(previousCandles,candles,timeframe\)/,
+  "same-candle repaint preserves the current EMA without scanning its full source again");
+ assert.match(source,/const realtimeLatestOnly=\/websocket\|realtime\/i\.test\(String\(status\|\|""\)\)&&incomingRows\.length===1/);
+});
