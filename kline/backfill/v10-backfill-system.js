@@ -217,7 +217,7 @@ export function hasVerifiedCompletedHistory(task,meta,key,tf,rawRows){
   isVerifiedHistoryBoundary(meta,key,rows,tf);
  }
 
-export function createV10BackfillSystem({instruments=[],onState=()=>{},onSeriesUpdated=()=>{},verifySeries=async()=>true,getActiveSelection=()=>({}),isHidden=()=>document.hidden}={}){
+export function createV10BackfillSystem({instruments=[],onState=()=>{},onSeriesUpdated=()=>{},verifySeries=async()=>true,getActiveSelection=()=>({}),refreshServerTime=async()=>false,isHidden=()=>document.hidden}={}){
  let stopped=false,running=false,paused=false,runPromise=null,abort=null,retryTimer=0,retryAt=0,lockTimer=0,leaseLost=false,engineAttempt=0,rerunRequested=false,rerunFullScan=false,rerunTargetKeys=new Set(),rerunReason="manual-refresh";
  const LIFECYCLE_KEY="vegas-v14-backfill-lifecycle-v2";
  let resumeWindow=null;
@@ -450,6 +450,7 @@ export function createV10BackfillSystem({instruments=[],onState=()=>{},onSeriesU
    let backDB,marketDB,lease=false;try{
     backDB=await openBackfillDB();
      marketDB=await openMarketDB();
+    await refreshServerTime();
     lease=await acquireLease(backDB,owner);if(!lease){emit({status:"backfill-already-running"});scheduleRetry(30000);return {skipped:true,reason:"lease-unavailable",failed:0,interrupted:true}}
     leaseLost=false;lockTimer=setInterval(()=>{void renewLease(backDB,owner).then(ok=>{if(!ok){leaseLost=true;abort?.abort("lease-lost");emit({status:"backfill-lease-lost"})}}).catch(error=>{leaseLost=true;abort?.abort("lease-error");emit({status:"backfill-lease-error",error:String(error?.message||error)})})},20000);
     const active=getActiveSelection()||{},plan=buildPatrolPlan(instruments,active.symbol||"",active.timeframe||"4H"),existing=await readAll(backDB,TASKS,null);
