@@ -10,6 +10,7 @@ test("V14 runtime is the V13 UI lifecycle template with Gate adapters",async()=>
 });
 test("timeframe transition loads target candles during the V13 fade-out window",async()=>{
  const runtime=await read("modules/v14-runtime.js");
+ assert.match(runtime,/async function beginTransition\(target\)\{/);
  assert.match(runtime,/selectionStarted=Date\.now\(\)/);
  assert.match(runtime,/fadeRemaining=Math\.max\(0,1500-\(Date\.now\(\)-selectionStarted\)\)/);
  assert.ok(runtime.indexOf("await controller.select(item.symbol,GATE_CONTRACTS[item.symbol],timeframe)")<runtime.indexOf("fadeRemaining=Math.max(0,1500-(Date.now()-selectionStarted))"));
