@@ -381,24 +381,10 @@ async function readEmaDisplayCacheForSelection(key,{getDB,getHotSeries}){
  return values?{rows,values,source:"indexeddb"}:null;
 }
 async function readEmaDisplayCache(key,rows,db){
- if(!Array.isArray(rows)||!rows.length||!db)return null;
- const hot=getHotEma(key,rows);if(hot)return hot;
- const tf=key.slice(key.lastIndexOf(":")+1);
- return new Promise(resolve=>{
-  let tx,meta=null,finished=false;
-  try{tx=db.transaction([META_STORE],"readonly")}catch(_){resolve(null);return}
-  const req=tx.objectStore(META_STORE).get("ema|"+key);
-  req.onsuccess=()=>{
-   meta=req.result||null;
-   if(!meta||meta.version!==EMA_VERSION||meta.valid!==true||!hasCurrentEmaPeriods(meta)||
-      !hasEmaValueArrays(meta.values,rows.length)||!isEmaCacheReadSourceReady(rows,tf)||
-      !isEmaCacheMetadataCompatible(meta,rows,tf)){finished=true;resolve(null);return}
-   setHotEma(key,rows,meta.values,closedEmaSourceSignature(rows,tf));
-   finished=true;resolve(meta.values);
-  };
-  req.onerror=()=>{if(!finished){finished=true;resolve(null)}};
-  tx.onabort=tx.onerror=()=>{if(!finished){finished=true;resolve(null)}};
- });
+ // Never paint the compact META snapshot before validating every persisted EMA row.
+ // The row store carries per-candle identity, source-close and value signatures;
+ // use the same verified read path as the V13 baseline.
+ return readEmaSeries(key,rows,db);
 }
 function sameEmaValues(left,right){
  return EMA_PERIODS.every(period=>{const a=left?.[String(period)],b=right?.[String(period)];return Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((value,index)=>Object.is(value,b[index]))});
