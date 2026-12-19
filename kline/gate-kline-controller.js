@@ -45,11 +45,16 @@ export function findCandleGaps(rows,tf){
 // Only report gaps whose boundary touches a newly received candle. This avoids
 // rescanning and re-alerting on unrelated historical ranges for every WS tick.
 export function findRealtimeCandleGaps(existingRows,incomingRows,tf){
- const incoming=normalize(incomingRows,tf),incomingTimes=new Set(incoming.map(row=>row.t));
- if(!incoming.length)return [];
- const combined=mergeCandleRows(normalize(existingRows,tf),incoming);
- const step=MS[tf]/1000;
- return findCandleGaps(combined,tf).filter(gap=>incomingTimes.has(gap.to+step)||incomingTimes.has(gap.from-step));
+ const incoming=normalize(incomingRows,tf),step=MS[tf]/1000;
+ if(!incoming.length||!step)return [];
+ let last=Array.isArray(existingRows)&&existingRows.length?Number(existingRows[existingRows.length-1]?.t)||0:0;
+ const gaps=[];
+ for(const row of incoming){
+  if(last&&row.t<last)continue;
+  if(last&&row.t>last+step)gaps.push({from:last+step,to:row.t-step,missingCount:Math.max(0,Math.floor((row.t-last)/step)-1),misaligned:false});
+  if(row.t>last)last=row.t;
+ }
+ return gaps;
 }
 export function expectedLatestCandleTimestamp(tf,now=Date.now()+GATE_SERVER_OFFSET,graceMs=0){
  const stepMs=MS[tf],offsetMs=timeframeOffsetSeconds(tf)*1000;if(!stepMs)throw new TypeError("Unsupported timeframe");
