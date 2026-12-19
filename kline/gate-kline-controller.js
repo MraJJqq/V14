@@ -869,7 +869,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
     const emaResult=sameCandleRealtimeWrite?{status:"unchanged",updated:false,deferred:false,snapshot:await read(key)}:await updateEmaCache(key,p.rows),snapshot=emaResult.snapshot||await read(key);
     if(emaResult.status==="failed")throw new Error("EMA persistence failed after K-line write");
     let emaValues=emaResult.values||null;
-    const seriesTimeframe=key.slice(key.lastIndexOf(":")+1),recentGaps=realtimeWrite&&["15m","30m","1H","4H","8H"].includes(seriesTimeframe)?findRealtimeCandleGaps(snapshot.candles,p.rows,seriesTimeframe):[];
+    const seriesTimeframe=key.slice(key.lastIndexOf(":")+1),previousTail=writeInfo?.previousNewestTimestamp==null?[]:[{t:writeInfo.previousNewestTimestamp}],recentGaps=realtimeWrite&&["15m","30m","1H","4H","8H"].includes(seriesTimeframe)?findRealtimeCandleGaps(previousTail,p.rows,seriesTimeframe):[];
     if(isActive(contract,timeframe)&&key===keyOf(contract,timeframe)&&canWork()&&!pendingWrites.has(key)){
      if(emaResult.updated&&!emaValues){emaValues=getHotEmaForSource(key,candles,timeframe);if(!emaValues){const db=await getDB();emaValues=db?await readEmaSeries(key,snapshot.candles,db):null;}if(!emaValues)throw new Error("Active EMA display read failed after incremental update")}
      const previousCandles=candles,previousHotEma=EMA_DISPLAY_HOT_CACHE.get(key);candles=merge(snapshot.candles||[]);loadedKey=key;
