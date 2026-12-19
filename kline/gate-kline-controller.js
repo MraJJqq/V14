@@ -17,6 +17,8 @@ const ACTIVE_TIMEFRAMES=Object.freeze(["15m","30m","1H","4H","8H"]);
 const MS=Object.freeze({"15m":900000,"30m":1800000,"1H":3600000,"4H":14400000,"8H":28800000});
 export const GATE_REQUEST_TIMEOUT_MS=15000;
 const PAGE=2000,API="https://api.gateio.ws/api/v4/futures/usdt";
+export const GATE_SERVER_TIME_URL="https://api.gateio.ws/api/v4/spot/time";
+let GATE_SERVER_OFFSET=0;
 const sourceTimestamp=()=>{const wall=Date.now(),perf=globalThis.performance,high=Number(perf?.timeOrigin)+Number(perf?.now?.());return Number.isFinite(high)&&Math.abs(high-wall)<1000?high:wall+(Number(perf?.now?.())||0)/1e6};
 const timeframeOffsetSeconds=()=>0;
 export function isValidCandle(row,tf){
@@ -49,12 +51,12 @@ export function findRealtimeCandleGaps(existingRows,incomingRows,tf){
  const step=MS[tf]/1000;
  return findCandleGaps(combined,tf).filter(gap=>incomingTimes.has(gap.to+step)||incomingTimes.has(gap.from-step));
 }
-export function expectedLatestCandleTimestamp(tf,now=Date.now(),graceMs=0){
+export function expectedLatestCandleTimestamp(tf,now=Date.now()+GATE_SERVER_OFFSET,graceMs=0){
  const stepMs=MS[tf],offsetMs=timeframeOffsetSeconds(tf)*1000;if(!stepMs)throw new TypeError("Unsupported timeframe");
  const bucket=Math.floor((now-offsetMs)/stepMs)*stepMs+offsetMs,withinBucket=now-bucket;
  return (bucket-stepMs-(withinBucket<Math.min(graceMs,stepMs/10)?stepMs:0))/1000;
 }
-export function hasLatestCoverage(rows,tf,now=Date.now(),graceMs=120000){
+export function hasLatestCoverage(rows,tf,now=Date.now()+GATE_SERVER_OFFSET,graceMs=120000){
  const stepMs=MS[tf];if(!stepMs||!Array.isArray(rows)||!rows.length)return false;
  if(rows.some(row=>!isValidCandle(row,tf))||findCandleGaps(rows,tf).length)return false;
  return rows[rows.length-1].t>=expectedLatestCandleTimestamp(tf,now,graceMs);
@@ -148,7 +150,7 @@ export function fingerprintCandleRows(rows){
 }
 export const mergeCandleRows=(...groups)=>{const m=new Map();for(const g of groups)for(const c of g||[]){const old=m.get(c.t);if(!old||candleSourceWins(c,old))m.set(c.t,c)}return [...m.values()].sort((a,b)=>a.t-b.t)};
 const merge=mergeCandleRows;
-export function isHistorySnapshotVerified(meta,rows,tf,now=Date.now()){
+export function isHistorySnapshotVerified(meta,rows,tf,now=Date.now()+GATE_SERVER_OFFSET){
  const valid=normalize(rows,tf);
  return meta?.cacheMode==="indexeddb"&&meta.historyBoundaryReached===true&&meta.historyComplete===true&&meta.latestGapStatus==="clear"&&
   meta.candleCount===valid.length&&meta.oldestTimestamp===(valid[0]?.t??null)&&meta.newestTimestamp===(valid.at(-1)?.t??null)&&
@@ -157,7 +159,7 @@ export function isHistorySnapshotVerified(meta,rows,tf,now=Date.now()){
 
 // Local EMA eligibility is intentionally independent of exchange-history boundary proof.
 // It requires a durable, continuous, current local series with enough closed candles.
-export function isEmaLocalSourceReady(snapshot,rows,tf,now=Date.now()){
+export function isEmaLocalSourceReady(snapshot,rows,tf,now=Date.now()+GATE_SERVER_OFFSET){
  const valid=normalize(rows,tf),oldestTimestamp=valid[0]?.t??null;
  const closedCount=valid.reduce((count,row)=>count+(isClosedCandle(row,tf,now)?1:0),0);
  return !!snapshot&&snapshot.cacheMode==="indexeddb"&&valid.length===rows.length&&valid.length>0&&
@@ -177,15 +179,15 @@ function isEmaHistoryReady(snapshot,tf){
   snapshot.historyComplete===true&&snapshot.latestGapStatus==="clear"&&
   isValidHistoryBoundaryProof(snapshot.historyBoundaryProof,{key:snapshot.id,timeframe:tf,oldestTimestamp:snapshot.oldestTimestamp,status:snapshot.historyBoundaryStatus});
 }
-export function getEmaReadiness(snapshot,rows,tf,now=Date.now()){
+export function getEmaReadiness(snapshot,rows,tf,now=Date.now()+GATE_SERVER_OFFSET){
  if(!isEmaLocalSourceReady(snapshot,rows,tf,now))return "unavailable";
  return isEmaHistoryReady(snapshot,tf)?"verified":"provisional";
 }
 export function mergePendingWriteRows(previous,next){return {rows:merge(previous?.rows,next.rows),done:previous?previous.done===true&&next.done===true:next.done===true,status:next.status||previous?.status||"ok",error:next.error??previous?.error??null}};
 function openDB(){return new Promise((resolve,reject)=>{if(!("indexedDB"in window))return reject(new Error("IndexedDB unavailable; durable K-line cache cannot start"));const q=indexedDB.open(DB_NAME,DB_VERSION);q.onupgradeneeded=()=>{const db=q.result;if(!db.objectStoreNames.contains(STORE)){const rows=db.createObjectStore(STORE,{keyPath:"id"});rows.createIndex("series","series",{unique:false})}if(!db.objectStoreNames.contains(META_STORE))db.createObjectStore(META_STORE,{keyPath:"id"});if(!db.objectStoreNames.contains(EMA_STORE)){const ema=db.createObjectStore(EMA_STORE,{keyPath:"id"});ema.createIndex("series","series",{unique:false})}if(!db.objectStoreNames.contains(LEGACY_STORE))db.createObjectStore(LEGACY_STORE,{keyPath:"id"})};q.onsuccess=()=>{const db=q.result;db.onversionchange=()=>db.close();resolve(db);setTimeout(()=>{try{const tx=db.transaction([META_STORE],"readwrite"),store=tx.objectStore(META_STORE),req=store.openCursor();req.onsuccess=()=>{const cursor=req.result;if(!cursor)return;const id=String(cursor.value?.id??cursor.key??"");if(id.startsWith("repairTask|"))cursor.delete();cursor.continue()}}catch(_){}},0)};q.onerror=()=>reject(q.error||new Error("IndexedDB open failed"));q.onblocked=()=>reject(new Error("IndexedDB upgrade blocked"))})}
-function isClosedCandle(row,tf,now=Date.now()){return !!row&&row.t<=expectedLatestCandleTimestamp(tf,now)}
+function isClosedCandle(row,tf,now=Date.now()+GATE_SERVER_OFFSET){return !!row&&row.t<=expectedLatestCandleTimestamp(tf,now)}
 export function closedEmaSourceSignature(rows,tf){return emaSourceSignature(rows.filter(row=>isClosedCandle(row,tf)))}
-function sameEmaSourceRows(actualRows,expectedRows,tf,now=Date.now()){
+function sameEmaSourceRows(actualRows,expectedRows,tf,now=Date.now()+GATE_SERVER_OFFSET){
  const actual=normalize(actualRows,tf),expected=normalize(expectedRows,tf);
  if(actual.length!==expected.length)return false;
  return actual.every((row,index)=>{
@@ -211,7 +213,7 @@ function sameEmaSourceRows(actualRows,expectedRows,tf,now=Date.now()){
 export function emaCandlesForRender(rows,displayRows,hasLiveAggregate){return hasLiveAggregate?rows:displayRows}
 function candleSnapshot(row){return row?{t:row.t,o:row.o,h:row.h,l:row.l,c:row.c,v:row.v}:null}
 function sameCandleSnapshot(a,b){return !!a&&!!b&&a.t===b.t&&a.o===b.o&&a.h===b.h&&a.l===b.l&&a.c===b.c&&a.v===b.v}
-export function calculateEmaRows(rows,tf,now=Date.now()){
+export function calculateEmaRows(rows,tf,now=Date.now()+GATE_SERVER_OFFSET){
  const source=Array.isArray(rows)?rows:[],closedCount=source.reduce((count,row)=>count+(isClosedCandle(row,tf,now)?1:0),0),closed=source.slice(0,closedCount),calculated=calculateVegasEma(closed);
  return new Map(EMA_PERIODS.map(period=>{
   const values=new Float64Array(source.length);values.fill(NaN);
@@ -222,13 +224,13 @@ export function calculateEmaRows(rows,tf,now=Date.now()){
   return [period,values];
  }));
 }
-function buildRealtimeEmaValues(rows,tf,now=Date.now()){
+function buildRealtimeEmaValues(rows,tf,now=Date.now()+GATE_SERVER_OFFSET){
  const calculated=calculateEmaRows(rows,tf,now);
  return Object.fromEntries(EMA_PERIODS.map(period=>[
   String(period),Array.from(calculated.get(period)||[],value=>Number.isFinite(value)?value:null)
  ]));
 }
-export function buildIncrementalRealtimeEmaValues(previousRows,rows,tf,previousValues,now=Date.now()){
+export function buildIncrementalRealtimeEmaValues(previousRows,rows,tf,previousValues,now=Date.now()+GATE_SERVER_OFFSET){
  const closed=rows.filter(row=>isClosedCandle(row,tf,now)),lastClosed=closed.at(-1);
  const closedIndex=lastClosed?rows.findIndex(row=>row.t===lastClosed.t):-1;
  if(!Array.isArray(previousRows)||!previousRows.length||!previousValues||
@@ -472,6 +474,34 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
  let dbp=null,dbRetryAt=0,cacheRetryTimer=0;
  const memoryCache=new Map(),memoryCacheIncomplete=new Set(),cacheMaintenancePending=new Set(),bySymbol=new Map(instruments.map(x=>[x.symbol,x]));
  const realtimeGapAlerts=new Set();let resyncPromise=null;
+ let lastServerSyncAt=0,lastServerSyncAttemptAt=0,serverTimeInitPromise=null;
+ async function syncServerTime(){
+  lastServerSyncAttemptAt=Date.now();
+  const before=Date.now(),abortController=new AbortController(),timer=setTimeout(()=>abortController.abort("gate-timeout"),5000);
+  try{
+   const response=await fetch(GATE_SERVER_TIME_URL,{cache:"no-store",headers:{Accept:"application/json"},signal:abortController.signal});
+   if(!response.ok)throw new Error("Gate server time HTTP "+response.status);
+   const json=await response.json(),serverTime=Number(json.server_time),after=Date.now();
+   if(!Number.isFinite(serverTime)||serverTime<=0)throw new Error("Gate server time payload invalid");
+   GATE_SERVER_OFFSET=serverTime-(before+after)/2;
+   lastServerSyncAt=after;
+   return GATE_SERVER_OFFSET;
+  }finally{clearTimeout(timer)}
+ }
+ async function initialize(){
+  if(serverTimeInitPromise)return serverTimeInitPromise;
+  serverTimeInitPromise=(async()=>{
+   try{const offsetMs=await syncServerTime();onState({status:"server-time-synchronized",offsetMs});return true}
+   catch(error){onState({status:"server-time-unavailable",error:String(error?.message||error)});return false}
+  })();
+  return serverTimeInitPromise;
+ }
+ async function refreshServerTimeIfStale(){
+  const now=Date.now();
+  if(now-lastServerSyncAt<=30*60*1000||now-lastServerSyncAttemptAt<=5*60*1000)return false;
+  try{const offsetMs=await syncServerTime();onState({status:"server-time-refreshed",offsetMs});return true}
+  catch(error){onState({status:"server-time-refresh-failed",error:String(error?.message||error)});return false}
+ }
  const hotSeriesCache=new Map(),HOT_SERIES_LIMIT=8;
  function getHotSeries(key){const value=hotSeriesCache.get(key);if(!value)return null;hotSeriesCache.delete(key);hotSeriesCache.set(key,value);return value}
  function setHotSeries(key,value){hotSeriesCache.delete(key);hotSeriesCache.set(key,value);while(hotSeriesCache.size>HOT_SERIES_LIMIT)hotSeriesCache.delete(hotSeriesCache.keys().next().value)}
@@ -818,6 +848,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
   if(resyncPromise)return resyncPromise;
   if(!canWork())return false;
   const run=(async()=>{
+  await refreshServerTimeIfStale();
   const native=[["15m","15m"],["30m","30m"],["1H","1h"],["4H","4h"],["8H","8h"]],series=[];
   for(const item of instruments){
    const nextContract=item.gateContract||String(item.contract||"").replace(/USDT$/,"_USDT");
@@ -995,9 +1026,10 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
   }
  }
  function suspend(){paused=true;if(emaRepairTimer){clearTimeout(emaRepairTimer);emaRepairTimer=0;emaRepairTimerDue=0}if(cacheRetryTimer){clearTimeout(cacheRetryTimer);cacheRetryTimer=0}for(const controller of requestControllers)controller.abort("page-hidden");void flushPendingWrites()}
- function resume(){
+ async function resume(){
   if(stopped||isHidden())return false;
   paused=false;
+  await refreshServerTimeIfStale();
   if(pendingWrites.size)void flushPendingWrites();
   void restoreEmaRepairTasks().then(()=>scheduleEmaRepair(0)).catch(error=>onState({status:"ema-repair-task-recovery-failed",error:String(error?.message||error)}));
   if(contract){
@@ -1108,5 +1140,5 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
    series
   };
  }
- return Object.freeze({select,ingestRealtime,reconcileBackfillUpdate,resyncLatest,resume,suspend,destroy,exportDiagnostics,get state(){const key=keyOf(contract,timeframe);return Object.freeze({symbol,contract,timeframe,count:candles.length,oldestTimestamp:candles[0]?.t??null,newestTimestamp:candles.at(-1)?.t??null,dataReady:loadedKey===key,historyComplete:complete})}});
+ return Object.freeze({initialize,select,ingestRealtime,reconcileBackfillUpdate,resyncLatest,resume,suspend,destroy,exportDiagnostics,get state(){const key=keyOf(contract,timeframe);return Object.freeze({symbol,contract,timeframe,count:candles.length,oldestTimestamp:candles[0]?.t??null,newestTimestamp:candles.at(-1)?.t??null,dataReady:loadedKey===key,historyComplete:complete,serverOffsetMs:GATE_SERVER_OFFSET})}});
 }
