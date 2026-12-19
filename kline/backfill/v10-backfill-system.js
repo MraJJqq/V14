@@ -225,14 +225,6 @@ export function createV10BackfillSystem({instruments=[],onState=()=>{},onSeriesU
  let resumeWindow=null;
  function readLifecycleMarker(){try{const value=JSON.parse(localStorage.getItem(LIFECYCLE_KEY)||"null");return value&&(Number.isFinite(value.backgroundAt)||Number.isFinite(value.completedThrough))?value:null}catch(_){return null}}
  function writeLifecycleMarker(value){try{localStorage.setItem(LIFECYCLE_KEY,JSON.stringify(value));return true}catch(_){return false}}
- function hasMissingCandlesInWindow(rawRows,tf,fromMs,toMs){
-  if(!Number.isFinite(fromMs)||!Number.isFinite(toMs)||toMs<=fromMs)return false;
-  const rows=normalize((rawRows||[]).map(({id,series,...row})=>row),tf),present=new Set(rows.map(row=>row.t));
-  const step=STEP[tf],off=offset(tf),first=Math.max(off,Math.floor((Math.floor(fromMs/1000)-off)/step)*step+off-step);
-  const last=expectedLatestCandleTimestamp(tf,toMs);
-  for(let timestamp=first;timestamp<=last;timestamp+=step)if(!present.has(timestamp))return true;
-  return false;
- }
  const canSchedule=()=>!stopped&&!paused&&!isHidden();
  function clearRetry(){if(retryTimer){clearTimeout(retryTimer);retryTimer=0}retryAt=0}
  function scheduleRetry(delay){
@@ -294,6 +286,7 @@ export function createV10BackfillSystem({instruments=[],onState=()=>{},onSeriesU
    // refreshes the forming candle and independently detects stale/missed updates.
    const latest=await fetchLatestRows(contract,tf,abort.signal,key);
    rows=merge(rows,latest);if(latest.length)await stageAndMerge(backDB,marketDB,key,tf,latest);
+  let gaps=findCandleGaps(rows,tf);
   if(gaps.length){
    const g=gaps[0];
    if(g.misaligned||g.missingCount<1)throw new Error("Misaligned existing K-line timestamps");
@@ -441,7 +434,7 @@ export function createV10BackfillSystem({instruments=[],onState=()=>{},onSeriesU
  async function start(reason="scheduled",targetKey=null){
   if(!canSchedule()||running)return runPromise;
   // A fresh page load is also a foreground return. Reuse the persisted
-  // background timestamp so reload/reopen follows the same bounded-window path.
+  // background timestamp so foreground recovery always runs the complete cache check.
   if(reason==="open"){
    const marker=readLifecycleMarker(),now=Date.now();
    if(marker){
