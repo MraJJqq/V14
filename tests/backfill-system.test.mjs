@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import "fake-indexeddb/auto";
 import { createV10BackfillSystem, fetchRange, hasVerifiedCompletedHistory, isVerifiedHistoryBoundary, repairSparseRangeGaps, shouldRunFullHistoryAudit, shouldSkipCompletedSeries } from "../kline/backfill/v10-backfill-system.js";
 import { createKlineMaintenanceCoordinator } from "../kline/maintenance-coordinator.js";
-import { createGateKlineController, expectedLatestCandleTimestamp } from "../kline/gate-kline-controller.js";
+import { createGateKlineController, expectedLatestCandleTimestamp, hasEmaValueArrays } from "../kline/gate-kline-controller.js";
 
 
 test("completed series are refreshed on open and resume instead of being skipped",()=>{
@@ -15,6 +15,14 @@ test("completed series are refreshed on open and resume instead of being skipped
  assert.equal(shouldSkipCompletedSeries({...verified,reason:"reconnect"}),false);
  assert.equal(shouldSkipCompletedSeries({...verified,reason:"scheduled",localCacheReadFailed:true}),false);
  assert.equal(shouldSkipCompletedSeries({...verified,reason:"scheduled",explicitTargetRepair:true}),false);
+});
+
+test("series-level EMA snapshots require every configured period and exact candle alignment",()=>{
+ const periods=[12,36,43,144,169,576,676],values=Object.fromEntries(periods.map(period=>[String(period),[1,2,3]]));
+ assert.equal(hasEmaValueArrays(values,3),true);
+ assert.equal(hasEmaValueArrays({...values,"676":[1,2]},3),false);
+ const missing={...values};delete missing["144"];
+ assert.equal(hasEmaValueArrays(missing,3),false);
 });
 
 test("historical completion requires a series-bound proof anchored to the actual oldest candle", () => {
