@@ -143,7 +143,7 @@ function beginTransition(target){
   const state=controllerState(),selectionCommitted=state.symbol===item.symbol&&state.contract===item.contract&&state.timeframe===timeframe;
   if(!selectionCommitted){
    const prior=sessionQueue[previousState.symbolIndex];logoIndex=previousState.symbolIndex;timeframe=previousState.timeframe;try{localStorage.setItem(STORAGE,timeframe)}catch{}sendLogoState(logoIndex,timeframe);sendTimeframeState(timeframe);if(prior)drawingTools.setSymbol(prior.symbol);
-   if(prior)await controller.select(prior.symbol,GATE_CONTRACTS[prior.symbol],timeframe);
+   if(prior)await selectKlineSeries(prior.symbol,GATE_CONTRACTS[prior.symbol],timeframe);
   }else if(!selected)console.warn("[V13] selected cache displayed, integrity repair remains pending");
   if(destroyed||hidden()||run!==transitionRun)return;
   app.classList.remove("is-symbol-transitioning");
