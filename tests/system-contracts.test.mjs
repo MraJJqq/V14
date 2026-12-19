@@ -304,14 +304,21 @@ test("realtime continuity and reconnect recovery verify persisted K-lines before
   assert.match(controller,/resyncPromise=run\.finally\(\(\)=>\{resyncPromise=null\}\)/);
 });
 
-test("Gate quotes retain bounded foreground refresh and failure handling", async () => {
+test("Gate card quotes use the shared WebSocket with bounded REST fallback", async () => {
   const runtime = await source("modules/v10-runtime.js");
-  assert.match(runtime, /300000/);
-  assert.match(runtime, /api\.gateio\.ws\/api\/v4\/futures\/usdt\/tickers/);
+  const websocket = await source("kline/gate-websocket-subscriptions.js");
+  const ticker = await source("cards/gate-card-ticker.js");
+  assert.match(websocket, /TICKER_CHANNEL="futures\\.tickers"/);
+  assert.match(websocket, /onTicker\\(contract,row/);
+  assert.match(websocket, /TICKER_STALE_MS=45000/);
+  assert.match(runtime, /onTicker:\\(contract,row\\)=>/);
+  assert.match(runtime, /onTickerStale:\\(\\)=>\\{void refreshCardQuotes\\(\\)\\}/);
+  assert.match(ticker, /normalizeGateCardTicker/);
+  assert.match(runtime, /api\\.gateio\\.ws\\/api\\/v4\\/futures\\/usdt\\/tickers/);
   assert.match(runtime, /attempt<3/);
-  assert.match(runtime, /new AbortController\(\)/);
+  assert.match(runtime, /new AbortController\\(\\)/);
+  assert.doesNotMatch(runtime, /300000|foregroundInterval/);
 });
-
 
 test("EMA renders from available local history while backfill continues", async () => {
   const controller = await readFile(new URL("../kline/gate-kline-controller.js", import.meta.url), "utf8");
@@ -492,13 +499,16 @@ test("cache integrity mismatches request targeted serialized history repair", as
   assert.match(backfill, /if\(rerunRequested&&canSchedule\(\)\)\{const rerunKey=rerunTargetKey,nextReason=rerunReason;rerunRequested=false;rerunTargetKey=null;rerunReason="manual-refresh";queueMicrotask/);
 });
  
-test("five-minute timer refreshes card quotes only while K-line maintenance remains startup/resume driven", async () => {
+test("card ticker updates share K-line lifecycle and REST is fallback-only", async () => {
   const runtime = await source("modules/v10-runtime.js");
   const backfill = await source("kline/backfill/v10-backfill-system.js");
   const html = await source("index.html");
   assert.match(html, /modules\/v10-runtime\.js\?v=v14-20261219-02/);
-  const timer = runtime.slice(runtime.indexOf("function startForegroundTimers()"), runtime.indexOf("function stopForegroundTimers()"));
-  assert.doesNotMatch(timer, /runKlineMaintenance\(\)/);
+  assert.doesNotMatch(runtime, /startForegroundTimers|stopForegroundTimers|300000/);
+  assert.match(runtime, /subscriptionManager\\.start\\(\\)/);
+  assert.match(runtime, /subscriptionManager\\?\\.resume\\(\\)/);
+  assert.match(runtime, /subscriptionManager\\?\\.suspend\\(\\)/);
+  assert.match(runtime, /onTickerStale:\\(\\)=>\\{void refreshCardQuotes\\(\\)\\}/);
   assert.match(runtime, /selectSymbol\(sessionQueue\[logoIndex\]\.symbol\);runKlineMaintenance\(\)/);
   assert.match(runtime, /maintenance\.resume\(\)/);
   const fullHistoryCheck = backfill.slice(backfill.indexOf("async function runTask("), backfill.indexOf("async function runTaskWithSeriesLease("));

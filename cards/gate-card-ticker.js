@@ -5,7 +5,7 @@ export function normalizeGateCardTicker(row){
  let open=Number.isFinite(change)?last-change:NaN;
  if(!(open>0)){
   const percentage=row?.change_percentage==null?NaN:Number(row.change_percentage);
-  if(Number.isFinite(percentage)&&percentage>-100)open=last/(1+percentage/100);
+  if(Number.isFinite(percentage)&&percentage>-100)open=Number((last/(1+percentage/100)).toPrecision(12));
  }
  return open>0&&Number.isFinite(open)?Object.freeze({contract,last,open}):null;
 }
