@@ -9,6 +9,7 @@ const API="https://api.gateio.ws/api/v4/futures/usdt", PAGE=2000, CONCURRENCY=2;
 const TF=Object.freeze(["15m","30m","1H","4H","8H"]);
 const STEP=Object.freeze({"15m":900,"30m":1800,"1H":3600,"4H":14400,"8H":28800});
 const INTERVAL=Object.freeze({"15m":"15m","30m":"30m","1H":"1h","4H":"4h","8H":"8h"});
+const offset=()=>0;
 const keyOf=(contract,tf)=>"gate-usdt:"+contract+":"+tf;
 const normalize=(rows,tf)=>{
  const map=new Map(),step=STEP[tf],off=offset(tf);
