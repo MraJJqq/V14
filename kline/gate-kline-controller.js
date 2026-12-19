@@ -352,6 +352,7 @@ async function readEmaSeries(key,rows,db,verifyCalculation=false){
 }
 const EMA_DISPLAY_HOT_CACHE=new Map();
 function getHotEma(key,rows){const entry=EMA_DISPLAY_HOT_CACHE.get(key);if(!entry||entry.rows!==rows){EMA_DISPLAY_HOT_CACHE.delete(key);return null}EMA_DISPLAY_HOT_CACHE.delete(key);EMA_DISPLAY_HOT_CACHE.set(key,entry);return entry.values}
+function getHotEmaForSource(key,rows,tf){const entry=EMA_DISPLAY_HOT_CACHE.get(key);if(!entry||entry.rows.length!==rows.length||entry.rows.some((row,index)=>row.t!==rows[index].t)||entry.signature!==closedEmaSourceSignature(rows,tf)){EMA_DISPLAY_HOT_CACHE.delete(key);return null}EMA_DISPLAY_HOT_CACHE.delete(key);EMA_DISPLAY_HOT_CACHE.set(key,entry);return entry.values}
 function getHotEmaForRollover(key,rows,tf){const entry=EMA_DISPLAY_HOT_CACHE.get(key);if(!entry||rows.length<2||entry.rows.length!==rows.length||entry.rows.some((row,index)=>row.t!==rows[index].t)||entry.signature!==closedEmaSourceSignature(rows.slice(0,-1),tf)){EMA_DISPLAY_HOT_CACHE.delete(key);return null}EMA_DISPLAY_HOT_CACHE.delete(key);EMA_DISPLAY_HOT_CACHE.set(key,entry);return entry.values}
 function setHotEma(key,rows,values,signature){if(!Array.isArray(rows)||typeof signature!=="string"||!signature){EMA_DISPLAY_HOT_CACHE.delete(key);return}EMA_DISPLAY_HOT_CACHE.delete(key);EMA_DISPLAY_HOT_CACHE.set(key,{signature,rows,values});while(EMA_DISPLAY_HOT_CACHE.size>8)EMA_DISPLAY_HOT_CACHE.delete(EMA_DISPLAY_HOT_CACHE.keys().next().value)}
 async function readEmaDisplayCacheForSelection(key,{getDB,getHotSeries}){
@@ -870,7 +871,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
     let emaValues=emaResult.values||null;
     const seriesTimeframe=key.slice(key.lastIndexOf(":")+1),recentGaps=realtimeWrite&&["15m","30m","1H","4H","8H"].includes(seriesTimeframe)?findRealtimeCandleGaps(snapshot.candles,p.rows,seriesTimeframe):[];
     if(isActive(contract,timeframe)&&key===keyOf(contract,timeframe)&&canWork()&&!pendingWrites.has(key)){
-     if(emaResult.updated&&!emaValues){const db=await getDB();emaValues=db?await readEmaSeries(key,snapshot.candles,db):null;if(!emaValues)throw new Error("Active EMA display read failed after incremental update")}
+     if(emaResult.updated&&!emaValues){emaValues=getHotEmaForSource(key,candles,timeframe);if(!emaValues){const db=await getDB();emaValues=db?await readEmaSeries(key,snapshot.candles,db):null;}if(!emaValues)throw new Error("Active EMA display read failed after incremental update")}
      const previousCandles=candles,previousHotEma=EMA_DISPLAY_HOT_CACHE.get(key);candles=merge(snapshot.candles||[]);loadedKey=key;
      complete=realtimeWrite?Boolean(snapshot.historyBoundaryReached===true&&snapshot.historyComplete===true&&snapshot.latestGapStatus==="clear"&&Number(snapshot.newestTimestamp)>=expectedLatestCandleTimestamp(timeframe)&&recentGaps.length===0):isHistorySnapshotVerified(snapshot,candles,timeframe);
      const preserveExistingEma=sameCandleRealtimeWrite||sameEmaSourceRows(previousCandles,candles,timeframe);
