@@ -175,8 +175,8 @@ test("renderer never carries stale EMA into an unpaired K-line snapshot", async 
   assert.ok(render, "controller renderer must exist");
   assert.match(render[0], /setVegasEmaCandles\?\.\(\[\],\{\s*\},false\);w\.setCandles/,
     "unpaired K-line rows must clear the previous EMA overlay before painting");
-  assert.doesNotMatch(render[0], /preserveExisting|displayedEmaKey/,
-    "the renderer must not reuse EMA values from an earlier candle snapshot");
+  assert.match(render[0], /preserveEma&&sameSeries/,
+    "only the currently selected series may preserve its existing EMA overlay");
   assert.match(source, /const cachedEmaPromise=readEmaDisplayCacheForSelection\(key,\{getDB,getHotSeries\}\)/,
     "EMA cache preparation starts independently from the K-line read");
   assert.match(source, /const cached=await read\(key\)/,
