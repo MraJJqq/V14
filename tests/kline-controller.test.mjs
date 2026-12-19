@@ -804,7 +804,7 @@ test("controller has no legacy full-history queue or queue diagnostics", async (
   assert.match(controller, /async function reconcileBackfillUpdate/);
   assert.doesNotMatch(controller, /async function repairGaps|async function updateLatest\s*\(|latestRepairTimer|scheduleLatestRepairRetry|restoreRepairTasks|persistRepairTask/);
   assert.match(controller, /async function resyncLatest/);
-  assert.match(controller, /async function fetchNativeDaily/);
+  assert.doesNotMatch(controller,/fetchNativeDaily|aggregate2H|twoHour|timeframe==="D"|timeframe==="2H"/);
 });
 
 test("selecting any timeframe leaves REST acquisition to subscriptions and backfill", async () => {
@@ -819,24 +819,24 @@ test("selecting any timeframe leaves REST acquisition to subscriptions and backf
 
 test("backfill handoff verifies EMA before exchange-boundary confirmation", async () => {
   const contract = "SIM_BACKFILL_EMA_DEFERRED_USDT";
-  const last = expectedLatestCandleTimestamp("D");
-  const rows = [candle(last - 2 * 86400), candle(last - 86400), candle(last)];
+  const last = expectedLatestCandleTimestamp("8H");
+  const rows = [candle(last - 2 * 8 * hour), candle(last - 8 * hour), candle(last)];
   const oldFetch = globalThis.fetch;
   globalThis.fetch = async input => {
     const url = new URL(String(input));
-    assert.equal(url.searchParams.get("interval"), "1d");
+    assert.equal(url.searchParams.get("interval"), "8h");
     return response(rows);
   };
   const controller = createGateKlineController({
     instruments: [], isHidden: () => false
   });
   try {
-    await controller.select("SIM_BACKFILL_EMA_DEFERRED", contract, "D");
-    const result = await controller.reconcileBackfillUpdate(contract, "D");
+    await controller.select("SIM_BACKFILL_EMA_DEFERRED", contract, "8H");
+    const result = await controller.reconcileBackfillUpdate(contract, "8H");
     assert.equal(result.emaUpdated, false);
     assert.equal(result.emaVerified, false);
     assert.equal(result.emaDeferred, true);
-    assert.equal(await readStore("seriesMeta", "ema|gate-usdt:" + contract + ":D"), null);
+    assert.equal(await readStore("seriesMeta", "ema|gate-usdt:" + contract + ":8H"), null);
   } finally {
     controller.destroy();
     globalThis.fetch = oldFetch;
