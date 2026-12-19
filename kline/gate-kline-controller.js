@@ -214,7 +214,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
      const older=page.filter(row=>row.t<cursor);
      if(!older.length){throw new Error("Gate 历史分页游标没有向前推进");}
      rows=merge(rows,older);cursor=older[0].t;
-     if(start===0&&page.length<PAGE){historyBoundaryReached=true;break;}
+     if(page.length<PAGE){historyBoundaryReached=true;break;}
      await delay(80);
     }
     if(cursor<=0)historyBoundaryReached=true;
