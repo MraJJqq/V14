@@ -1,5 +1,5 @@
 import { GATE_TIMEFRAMES } from "./gate-kline-controller.js";
-const DB_NAME="vegas-v14-backfill-tasks",DB_VERSION=1,STORE="tasks";
+const DB_NAME="vegas-v14-backfill-tasks",DB_VERSION=1,STORE="tasks",LIFECYCLE_KEY="vegas-v14-backfill-lifecycle";
 const keyOf=(contract,timeframe)=>"gate-usdt:"+contract+":"+timeframe;
 const waitMs=attempt=>Math.min(300000,15000*2**Math.min(5,Math.max(0,attempt-1)));
 export function createV14BackfillSystem({controller,instruments=[],isHidden=()=>false,onState=()=>{}}={}){
@@ -34,6 +34,17 @@ export function createV14BackfillSystem({controller,instruments=[],isHidden=()=>
    if(complete){if(old?.status!=="completed")await writeTask({id,symbol:instrument.symbol,contract:instrument.gateContract||instrument.contract,timeframe,status:"completed",attempt:0,nextRetryAt:0,lastError:null});}
    else if(!old||old.status==="completed"||old.status==="running")await writeTask({id,symbol:instrument.symbol,contract:instrument.gateContract||instrument.contract,timeframe,status:"pending",attempt:0,nextRetryAt:0,lastError:null});
   }
+ }
+ function readLifecycleMarker(){try{return JSON.parse(localStorage.getItem(LIFECYCLE_KEY)||"null")}catch{return null}}
+ function writeLifecycleMarker(value){try{localStorage.setItem(LIFECYCLE_KEY,JSON.stringify(value))}catch{}}
+ async function recoverInterruptedLifecycle(){
+  const marker=readLifecycleMarker();
+  if(!marker||!Number.isFinite(marker.backgroundAt))return false;
+  const tasks=await readAll();
+  for(const task of tasks)if(task.status==="completed")await writeTask({...task,status:"pending",attempt:0,nextRetryAt:0,lastError:null});
+  writeLifecycleMarker({...marker,backgroundAt:null,foregroundAt:Date.now()});
+  emit({status:"backfill-resume-window",from:marker.backgroundAt,to:Date.now(),requeued:tasks.filter(task=>task.status==="completed").length});
+  return true;
  }
  function clearRetry(){if(retryTimer!==null){clearTimeout(retryTimer);retryTimer=null;}}
  function scheduleRetry(at){
@@ -72,10 +83,10 @@ export function createV14BackfillSystem({controller,instruments=[],isHidden=()=>
  }
  async function start(){
   if(stopped||isHidden())return false;
-  paused=false;await ensureTasks();return runQueue();
+  paused=false;await ensureTasks();await recoverInterruptedLifecycle();return runQueue();
  }
- function suspend(){if(stopped)return;paused=true;clearRetry();emit({status:"backfill-paused"});}
- async function resume(){if(stopped||isHidden())return false;paused=false;return runQueue();}
+ function suspend(){if(stopped)return;paused=true;clearRetry();const marker=readLifecycleMarker()||{};writeLifecycleMarker({...marker,backgroundAt:Number.isFinite(marker.backgroundAt)?marker.backgroundAt:Date.now(),backgroundRecordedAt:Date.now()});emit({status:"backfill-paused"});}
+ async function resume(){if(stopped||isHidden())return false;paused=false;await recoverInterruptedLifecycle();return runQueue();}
  async function requestRepair(symbol,timeframe){
   const instrument=instruments.find(item=>item.symbol===symbol);
   if(!instrument||!GATE_TIMEFRAMES.includes(timeframe))throw new TypeError("Unsupported V14 backfill target");
@@ -85,6 +96,6 @@ export function createV14BackfillSystem({controller,instruments=[],isHidden=()=>
   if(!paused)void runQueue();
  }
  async function exportDiagnostics(){const tasks=await readAll(),counts={pending:0,running:0,completed:0,failed:0};for(const task of tasks)counts[task.status]=(counts[task.status]||0)+1;return {database:DB_NAME,total:tasks.length,counts,tasks};}
- function destroy(){if(stopped)return;stopped=true;paused=true;clearRetry();if(dbPromise)void dbPromise.then(d=>d.close()).catch(()=>{});}
+ function destroy(){if(stopped)return;if(!paused){const marker=readLifecycleMarker()||{};writeLifecycleMarker({...marker,backgroundAt:Number.isFinite(marker.backgroundAt)?marker.backgroundAt:Date.now(),backgroundRecordedAt:Date.now()});}stopped=true;paused=true;clearRetry();if(dbPromise)void dbPromise.then(d=>d.close()).catch(()=>{});}
  return Object.freeze({start,suspend,resume,requestRepair,exportDiagnostics,destroy,get state(){return Object.freeze({running,paused,stopped,retryPending:retryTimer!==null});}});
 }
