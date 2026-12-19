@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import "fake-indexeddb/auto";
-import { createV10BackfillSystem, fetchRange, hasVerifiedCompletedHistory, isVerifiedHistoryBoundary, repairSparseRangeGaps } from "../kline/backfill/v10-backfill-system.js";
+import { createV10BackfillSystem, fetchRange, hasVerifiedCompletedHistory, isVerifiedHistoryBoundary, repairSparseRangeGaps, shouldRunFullHistoryAudit } from "../kline/backfill/v10-backfill-system.js";
 import { createKlineMaintenanceCoordinator } from "../kline/maintenance-coordinator.js";
 import { createGateKlineController, expectedLatestCandleTimestamp } from "../kline/gate-kline-controller.js";
 
@@ -18,6 +18,15 @@ test("historical completion requires a series-bound proof anchored to the actual
  assert.equal(isVerifiedHistoryBoundary({...meta,historyBoundaryProof:legacyProof},key,[candle(oldest)],tf),false,"legacy single-round Gate boundary proofs must be rechecked");
  assert.equal(isVerifiedHistoryBoundary({...meta,historyBoundaryProof:{...proof,timeframe:"1H"}},key,[candle(oldest)],tf),false);
  assert.equal(isVerifiedHistoryBoundary({historyBoundaryReached:true,historyBoundaryStatus:proof.method},key,[candle(oldest)],tf),false);
+});
+
+test("a local gap stays a targeted repair; only structural corruption requires a full source audit",()=>{
+ assert.equal(shouldRunFullHistoryAudit({internalGapCount:2}),false);
+ assert.equal(shouldRunFullHistoryAudit({metadataCountMismatch:true,internalGapCount:2}),false);
+ assert.equal(shouldRunFullHistoryAudit({metadataCountMismatch:true,internalGapCount:0}),true);
+ assert.equal(shouldRunFullHistoryAudit({invalidRowCount:1}),true);
+ assert.equal(shouldRunFullHistoryAudit({rowKeyMismatch:true}),true);
+ assert.equal(shouldRunFullHistoryAudit({forceSourceAudit:true}),true);
 });
 const hour=3600;
 const candle = (t, close=101) => [t, 5, close, close+2, close-2, close-1];
