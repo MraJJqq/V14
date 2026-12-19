@@ -401,7 +401,7 @@ test("computes the exact latest required timestamp for all five timeframes", () 
 
 test("checks latest closed-candle coverage across all five timeframes", () => {
   const now = Date.parse("2026-11-21T14:05:00Z");
-  for (const [tf, step] of [["1H", 3600], ["2H", 7200], ["4H", 14400], ["8H", 28800], ["D", 86400]]) {
+  for (const [tf, step] of [["15m", 900], ["30m", 1800], ["1H", 3600], ["4H", 14400], ["8H", 28800]]) {
     const offset = tf === "D" ? 16 * 3600 : 0;
     const currentBucket = Math.floor((Math.floor(now / 1000) - offset) / step) * step + offset;
     const expected = currentBucket - step;
@@ -420,33 +420,6 @@ test("allows Gate publication grace immediately after a timeframe boundary", () 
 
 
 
-
-test("global 1H subscription updates live 2H rendering and persists only closed 2H bars", async () => {
-  const contract="SIM_WS_2H_USDT",key="gate-usdt:"+contract+":2H",start=utc("2026-11-21T22:00:00Z");
-  const oldFetch=globalThis.fetch,oldNow=Date.now;let rendered=[],emaRendered=[];
-  const frame={contentWindow:{setCandles:rows=>{rendered=rows},setVegasEmaCandles:rows=>{emaRendered=rows},setHistoryStatus:()=>{}}};
-  const controller=createGateKlineController({frame,instruments:[{symbol:"SIM_WS_2H",gateContract:contract}],isHidden:()=>false});
-  Date.now=()=>Date.parse("2026-11-21T22:30:00Z");
-  globalThis.fetch=async()=>response([candle(start-2*hour,90),candle(start-hour,95),candle(start,100)]);
-  try{
-    await controller.select("SIM_WS_2H",contract,"2H");
-    Date.now=()=>Date.parse("2026-11-21T22:30:01Z");
-    await controller.ingestRealtime(contract,"1H",[{n:"1h_"+contract,t:start,o:100,h:105,l:98,c:104,v:2}]);
-    await new Promise(resolve=>setTimeout(resolve,900));
-    assert.equal(rendered.find(row=>row.t===start)?.c,104);
-    Date.now=()=>Date.parse("2026-11-21T23:30:00Z");
-    await controller.ingestRealtime(contract,"1H",[{n:"1h_"+contract,t:start+hour,o:104,h:108,l:102,c:107,v:3}]);
-    await new Promise(resolve=>setTimeout(resolve,900));
-    assert.equal(rendered.find(row=>row.t===start)?.c,107);
-    Date.now=()=>Date.parse("2026-11-22T00:05:00Z");
-    await controller.ingestRealtime(contract,"1H",[{n:"1h_"+contract,t:start+2*hour,o:107,h:109,l:106,c:108,v:1}]);
-    await new Promise(resolve=>setTimeout(resolve,900));
-    assert.ok(rendered.some(row=>row.t===start+2*hour));
-    assert.ok(emaRendered.length>0);
-    assert.equal((await readStore("candleRows",key+"|"+start))?.c,107);
-    assert.equal(await readStore("candleRows",key+"|"+(start+2*hour)),null);
-  }finally{controller.destroy();globalThis.fetch=oldFetch;Date.now=oldNow;}
-});
 
 test("retry backoff grows exponentially and caps at five minutes", () => {
   assert.deepEqual([0, 1, 2, 3, 4, 5, 6].map(historyRetryDelay), [30000, 60000, 120000, 240000, 300000, 300000, 300000]);
@@ -824,18 +797,6 @@ test("history completion requires persisted IndexedDB range, continuity and late
   assert.equal(isHistorySnapshotVerified({...meta, historyComplete: false}, rows, "1H", now), false);
   assert.equal(isHistorySnapshotVerified(meta, [rows[0], rows[2]], "1H", now), false);
 });
-
-test("requires Gate candle volume and verifies 2H volume aggregation", () => {
-  const now = Date.parse("2026-11-22T00:30:00Z");
-  const first = candle(utc("2026-11-21T22:00:00Z"));
-  const second = { ...candle(utc("2026-11-21T23:00:00Z"), 110), v: 3 };
-  const [combined] = aggregate2H([first, second], now);
-  assert.equal(combined.v, 4);
-  assert.equal(isValidCandle({ ...first, v: undefined }, "1H"), false);
-  assert.equal(areCandleSeriesEqual([first], [{ ...first, v: 2 }], "1H"), false);
-});
-
-
 
 test("controller has no legacy full-history queue or queue diagnostics", async () => {
   const controller = await readFile(new URL("../kline/gate-kline-controller.js", import.meta.url), "utf8");
