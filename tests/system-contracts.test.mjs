@@ -297,7 +297,7 @@ test("realtime continuity and reconnect recovery verify persisted K-lines before
   assert.match(controller,/failedKeys\.push\(key\)/);
   assert.match(controller,/const native=\[\["15m","15m"\],\["30m","30m"\],\["1H","1h"\],\["4H","4h"\],\["8H","8h"\]\]/);
   const resync=controller.slice(controller.indexOf("async function resyncLatest()"),controller.indexOf("async function ingestRealtime("));
-  assert.doesNotMatch(resync,/dailyKey|twoHourKey|refreshNativeDaily/,"inactive legacy periods must not be requested on reconnect");
+  assert.doesNotMatch(resync,/dailyKey|twoHourKey|refreshNativeDaily|2H|\bD\b/,"reconnect must only request the five active periods");
   assert.match(controller,/pendingWriteCount>0\?pendingWriteCount:0/);
   assert.match(controller,/pendingWriteCount,persisted:writeResult\?\.ok===true&&pendingWriteCount===0/);
   assert.match(controller,/if\(resyncPromise\)return resyncPromise/);
@@ -339,7 +339,7 @@ test("EMA renders from available local history while backfill continues", async 
   assert.match(controller, /const verifiedEma=await loadOrRebuildEmaSeries\(key,displayRows,cached,displayDB,cachedEma,true\)/);
   assert.match(controller, /Full signatures, source compatibility and rebuilds run after the paired cache display/);
   assert.match(controller, /sameEmaSourceRows\(candles,displayRows,tf\)/);
-  assert.match(controller, /timezone=utc8/);
+  assert.doesNotMatch(controller, /timezone=utc8|interval=1d/);
   assert.doesNotMatch(controller, /sendSubscription|expectedInterval=INTERVALS\[timeframe\]/);
   assert.match(controller, /async function ingestRealtime\(nextContract,tf,rawRows\)/);
   const ingest=controller.match(/async function ingestRealtime\([\s\S]*?\n async function reconcileBackfillUpdate/);
@@ -352,7 +352,7 @@ test("EMA renders from available local history while backfill continues", async 
     "realtime K-line and EMA must be submitted after the same persisted update");
   assert.doesNotMatch(controller, /aggregateDaily\(hourlyRows\.slice\(-48\)\)/);
   assert.doesNotMatch(controller, /aggregateDailyLive\(dailyHourly\)/);
-  assert.match(controller, /aggregate2HLive\(twoHourHourly\)/);
+  assert.doesNotMatch(controller, /aggregate2H|twoHour|timeframe==="2H"|timeframe==="D"/);
   assert.match(controller, /mergePendingWriteRows\(pendingWrites\.get\(key\)/);
   assert.match(controller, /setVegasEmaCandles\?\.\(\[\],\{\s*\},false\);w\.setCandles/);
   assert.doesNotMatch(controller, /preserveExisting=!hasEma&&sameEmaSeries|setVegasEmaCandles\?\.\(payload\.rows,payload\.values,false\)/);
@@ -483,7 +483,7 @@ test("backfill in-memory merges also preserve the freshest Gate/WebSocket source
 test("cache integrity mismatches request targeted serialized history repair", async () => {
   const runtime = await source("modules/v10-runtime.js");
   const backfill = await source("kline/backfill/v10-backfill-system.js");
-  assert.match(runtime, /status==="cache-integrity-mismatch"\|\|s\.status==="realtime-write-verification-failed"\|\|s\.status==="websocket-resync-failed"\|\|s\.status==="daily-native-refresh-failed"/);
+  assert.match(runtime, /status==="cache-integrity-mismatch"\|\|s\.status==="realtime-write-verification-failed"\|\|s\.status==="websocket-resync-failed"/);
   assert.match(runtime, /s\.key\):backfill\?\.requestRepair/);
   assert.match(await source("kline/gate-kline-controller.js"), /key,status:"websocket-resync-failed"/);
   assert.doesNotMatch(runtime, /s\.status==="ema-cache-write-failed"\)\s*&&!destroyed/);
@@ -542,7 +542,7 @@ test("all-series realtime subscriptions and historical backfill are the only K-l
   assert.match(manager,/\[\["15m","15m"\],\["30m","30m"\],\["1h","1H"\],\["4h","4H"\],\["8h","8H"\]\]/);
   assert.match(controller,/if\(tf==="D"\)[\s\S]*?refreshNativeDaily\(nextContract\)/);
   assert.doesNotMatch(controller,/async function updateLatest\(|async function repairGaps\(/);
-  assert.match(controller,/aggregate2HLive|twoHourHourly/);
+  assert.doesNotMatch(controller,/aggregate2H|twoHourHourly|2H|dailyRefresh|timeframe==="D"/);
   assert.match(manager,/buildGateSubscriptionPlan/);
   assert.match(manager,/payload:\[sub\.interval,sub\.contract\]/);
   assert.match(runtime,/subscriptionManager\.start\(\)/);
@@ -588,5 +588,5 @@ test("both K-line engines share one prioritized Gate request scheduler", async (
   assert.match(scheduler, /withKlineNamedLock/);
   assert.match(scheduler, /return subscribe\(existing, signal\)/);
   assert.match(controller, /keyOf\(c,"1H"\)/);
-  assert.match(backfill, /tf==="2H"\?"1H":tf/);
+  assert.doesNotMatch(backfill,/tf==="2H"|twoHour|interval:"1d"/);
 });
