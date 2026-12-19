@@ -8,12 +8,15 @@ test("V14 runtime is the V13 UI lifecycle template with Gate adapters",async()=>
  for(const token of ["createV9KlineView","mountV9DrawingTools","createGateKlineController","createGateWebSocketSubscriptions","controller.repairUniverse","pendingRealtime","userRotationPaused=true"])assert.ok(runtime.includes(token),token);
  assert.doesNotMatch(runtime,/Bitget|createBitget|api\.bitget\.com|createV10BackfillSystem|createKlineMaintenanceCoordinator/);
 });
-test("timeframe transition loads target candles during the V13 fade-out window",async()=>{
+test("V14 timeframe switching has no fade animation or 1.5-second delay",async()=>{
  const runtime=await read("modules/v14-runtime.js");
+ const start=runtime.indexOf("if(!symbolChanged&&timeframeChanged){");
+ const end=runtime.indexOf("\n }\n app.classList.add",start);
+ const branch=runtime.slice(start,end);
  assert.match(runtime,/async function beginTransition\(target\)\{/);
- assert.match(runtime,/selectionStarted=Date\.now\(\)/);
- assert.match(runtime,/fadeRemaining=Math\.max\(0,1500-\(Date\.now\(\)-selectionStarted\)\)/);
- assert.ok(runtime.indexOf("await controller.select(item.symbol,GATE_CONTRACTS[item.symbol],timeframe)")<runtime.indexOf("fadeRemaining=Math.max(0,1500-(Date.now()-selectionStarted))"));
+ assert.match(branch,/await controller\.select\(item\.symbol,GATE_CONTRACTS\[item\.symbol\],timeframe\)/);
+ assert.doesNotMatch(branch,/is-symbol-transitioning|1500|setTimeout/);
+ assert.match(runtime,/app\.classList\.add\("is-symbol-transitioning"\)/);
 });
 test("only five native Gate periods are selectable",async()=>{
  const runtime=await read("modules/v14-runtime.js"),wheel=await read("modules/timeframe-switch/index.html"),logo=await read("modules/logo/logo.js");
