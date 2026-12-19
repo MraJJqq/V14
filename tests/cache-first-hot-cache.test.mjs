@@ -50,3 +50,16 @@ test("persisted K-line merges rebind a still-valid EMA hot cache to the merged r
   assert.match(write[1], /setHotEma\(key,updatedRows,hotEma\.values,emaSourceSignature\(updatedRows\)\)/,
     "valid EMA values must be rebound to the exact merged K-line row identity");
 });
+
+
+test("routine EMA persistence does not discard a matching realtime hot cache",async()=>{
+ const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
+ const update=source.match(/async function updateEmaCache\(key,rows,full=false\)\{[\s\S]*?\n \}\n async function persistEmaRepairTask/);
+ assert.ok(update,"EMA cache update function must exist");
+ assert.match(update[0],/const hotEma=EMA_DISPLAY_HOT_CACHE\.get\(key\);if\(!hotEma\|\|!sameEmaSourceRows\(hotEma\.rows,sourceRows,tf\)\)EMA_DISPLAY_HOT_CACHE\.delete\(key\)/,
+  "a persisted update invalidates the hot EMA only when its closed-candle source no longer matches");
+ const flush=source.match(/async function flushPendingWrites\(\)[\s\S]*?\n async function request/);
+ assert.ok(flush,"realtime persistence flush must exist");
+ assert.match(flush[0],/if\(emaValues\)setHotEma\(key,candles,emaValues,emaSourceSignature\(candles\)\)/,
+  "after IndexedDB refresh, hot EMA must be rebound to the exact active candle array");
+});
