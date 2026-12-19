@@ -874,20 +874,29 @@ test("select displays K-line and EMA from one matched cache snapshot", async () 
 
 
 
-test("realtime K-line and EMA are committed together after EMA persistence", async () => {
+test("realtime K-line and closed-candle EMA update immediately without waiting for IndexedDB", async () => {
  const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
  const ingest=source.match(/async function ingestRealtime\([\s\S]*?\n async function reconcileBackfillUpdate/);
  assert.ok(ingest,"realtime ingestion function must exist");
- assert.doesNotMatch(ingest[0],/render\(/,
-  "websocket ingestion must stage rows instead of painting K-line ahead of EMA");
- assert.match(ingest[0],/scheduleWrite\(key,incoming,false,"websocket-global-update"\)/,
-  "staged realtime rows must flow through the existing persistence pipeline");
+ const paintK=ingest[0].indexOf("setCandles?.(displayRows");
+ const paintEma=ingest[0].indexOf("setVegasEmaCandles?.(displayRows,emaValues,false)");
+ const persist=ingest[0].indexOf('scheduleWrite(key,incoming,false,"websocket-global-update")');
+ assert.ok(paintK>=0&&paintEma>paintK&&persist>paintEma,
+  "the active K-line and rollover EMA must paint before asynchronous IndexedDB persistence is queued");
+ assert.match(ingest[0],/buildRealtimeEmaValues\(displayRows,tf\)/,
+  "EMA must advance from closed candles when the exchange opens a new candle");
+ assert.match(ingest[0],/setVegasEmaCandles\?\.\(displayRows,null,true\)/,
+  "an update within the same open candle must preserve the last closed-candle EMA");
  const flush=source.match(/async function flushPendingWrites\([\s\S]*?\n async function request/);
  assert.ok(flush,"debounced cache flush must exist");
  assert.match(flush[0],/await updateEmaCache\(key,p\.rows\)/,
-  "EMA persistence must complete before the active snapshot is painted");
- assert.match(flush[0],/render\(candles,selection,timeframe,emaValues\|\|null,emaResult\.deferred\)/,
-  "the active K-line snapshot must be painted only with its matching EMA values or with the overlay cleared");
+  "the background pipeline must still persist the matching EMA cache");
+ assert.match(flush[0],/!pendingWrites\.has\(key\)/,
+  "a stale flush must not repaint over a newer realtime candle already queued for persistence");
+ const reconnect=source.match(/async function resyncLatest\([\s\S]*?\n async function ingestRealtime/);
+ assert.ok(reconnect,"reconnect calibration must exist");
+ assert.match(reconnect[0],/Math\.min\(2,queue\.length\)/,
+  "55 series must be calibrated with bounded concurrency, not 55 simultaneous REST requests");
  const render=source.match(/function render\(rows,[\s\S]*?\n async function resyncLatest/);
  const noEmaBranch=render?.[0]?.slice(render[0].indexOf("}else{"))||"";
  assert.ok(noEmaBranch.indexOf("setVegasEmaCandles?.([]")<noEmaBranch.indexOf("w.setCandles?.(displayRows"),
