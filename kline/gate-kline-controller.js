@@ -899,11 +899,11 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
   resyncPromise=run.finally(()=>{resyncPromise=null});
   return resyncPromise;
  }
- async function ingestRealtime(nextContract,tf,rawRows){
+ async function ingestRealtime(nextContract,tf,rawRows,streamMeta={}){
   if(stopped||!canWork()||!nextContract||!TIMEFRAMES.includes(tf))return false;
   const normalized=normalize(rawRows,tf);
   if(!normalized.length)return false;
-  const receivedAt=sourceTimestamp(),incoming=normalized.map(row=>({...row,_wsReceivedAt:receivedAt}));
+  const pushTime=Number(streamMeta?.pushTime),receivedAt=Number.isFinite(pushTime)&&pushTime>0?pushTime-GATE_SERVER_OFFSET:sourceTimestamp(),incoming=normalized.map(row=>({...row,_wsReceivedAt:receivedAt}));
   const key=keyOf(nextContract,tf);
   if(contract===nextContract&&timeframe===tf){
    const previousRows=candles,previousEma=getHotEma(key,previousRows);
