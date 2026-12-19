@@ -32,7 +32,8 @@ test("EMA hot display values use constant-time row-identity validation", async (
   assert.doesNotMatch(hotReader[0], /emaSourceSignature/,
     "symbol switching must not rescan every candle to validate the EMA hot cache");
   assert.match(source, /EMA_DISPLAY_HOT_CACHE\.set\(key,\{signature,rows,values\}\)/);
-  assert.match(source, /setHotEma\(key,rows,values,meta\.sourceSignature\)/);
+  assert.match(source, /setHotEma\(key,rows,values,closedEmaSourceSignature\(rows,tf\)\)/);
+  assert.doesNotMatch(source, /setHotEma\(key,rows,values\)/, "every EMA hot-cache entry must carry the closed-candle source signature");
   assert.match(source, /hotSeriesCache\.delete\(key\);EMA_DISPLAY_HOT_CACHE\.delete\(key\)/,
     "K-line mutations must invalidate the corresponding EMA hot cache");
   assert.match(source, /hotCacheChannel\.onmessage=event=>\{const key=event\.data\?\.key;if\(typeof key===\"string\"\)\{hotSeriesCache\.delete\(key\);EMA_DISPLAY_HOT_CACHE\.delete\(key\)\}\}/);
