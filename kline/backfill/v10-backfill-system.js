@@ -479,7 +479,7 @@ export function createV10BackfillSystem({instruments=[],onState=()=>{},onSeriesU
      }
      const completedHistoryVerified=localRows?
       hasVerifiedCompletedHistory(prev,meta,task.key,task.timeframe,localRows):false;
-     if(!localCacheReadFailed&&!explicitTargetRepair&&completedHistoryVerified){
+     if(!localCacheReadFailed&&!explicitTargetRepair&&completedHistoryVerified&&reason!=="open"&&reason!=="resume"){
       emit({status:"backfill-series-scan-skipped",symbol:task.symbol,contract:task.contract,timeframe:task.timeframe,key:task.key,reason:"full-local-cache-integrity-verified"});
       continue;
      }
