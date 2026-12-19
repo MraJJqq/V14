@@ -66,3 +66,13 @@ test("V14 uses persistent backfill tasks and a lifecycle maintenance coordinator
  assert.match(backfill,/vegas-v14-backfill-tasks/);assert.match(backfill,/status:"completed"/);assert.match(backfill,/nextRetryAt/);assert.match(backfill,/controller\.repairSeries\(instrument,task\.timeframe,\{managed:true\}\)/);
  assert.match(maintenance,/backfill\.resume\(\)/);assert.match(maintenance,/backfill\.suspend\(\)/);
 });
+
+test("V14 Gate history boundary proof requires two empty windows and two rounds for native intervals",async()=>{
+ const {isValidHistoryBoundaryProof}=await import("../kline/history-boundary-proof.js");
+ const oldest=1800000000,firstFrom=oldest-90000,firstTo=oldest-1,secondTo=firstFrom-1,secondFrom=firstFrom-90000,now=Date.now();
+ const make=timeframe=>({version:2,seriesKey:"gate-usdt:BTC_USDT:"+timeframe,timeframe,oldestTimestamp:oldest,method:"gate-api-empty-multi-window-confirmed",firstVerifiedAt:now-30000,verifiedAt:now,confirmationRounds:2,probeWindows:[{from:firstFrom,to:firstTo},{from:secondFrom,to:secondTo}],emptyWindows:2});
+ assert.equal(isValidHistoryBoundaryProof(make("15m"),{key:"gate-usdt:BTC_USDT:15m",timeframe:"15m",oldestTimestamp:oldest,status:"gate-api-empty-multi-window-confirmed"}),true);
+ assert.equal(isValidHistoryBoundaryProof(make("30m"),{key:"gate-usdt:BTC_USDT:30m",timeframe:"30m",oldestTimestamp:oldest,status:"gate-api-empty-multi-window-confirmed"}),true);
+ const invalid=make("15m");invalid.confirmationRounds=1;
+ assert.equal(isValidHistoryBoundaryProof(invalid),false);
+});
