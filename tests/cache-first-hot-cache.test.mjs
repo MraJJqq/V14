@@ -86,7 +86,7 @@ test("same-candle WebSocket writes skip EMA persistence and reuse the cached clo
  assert.match(flush[0],/sameCandleRealtimeWrite\?\{status:"unchanged",updated:false,deferred:false,snapshot:activeWrite\?await read\(key\):null\}:await updateEmaCache\(key,p\.rows\)/,
   "EMA cache writes are skipped when the incoming push updates the same still-current candle timestamp");
 
- assert.match(flush[0],/candleCount:snapshot\?\.candles\?\.length\?\?null/,
+ assert.match(flush[0],/candleCount:snapshot\?\.candles\?\.length\?\?writeInfo\?\.candleCount\?\?null/,
   "background same-candle events must not dereference an intentionally skipped snapshot");
  assert.match(flush[0],/const snapshot=emaResult\.snapshot\|\|\(activeWrite\?await read\(key\):null\)/,
   "background same-candle pushes must not open another snapshot read");
