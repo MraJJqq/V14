@@ -47,7 +47,7 @@ let backfill=null,maintenance=null;
 controller=createGateKlineController({frame:{contentWindow:view},instruments:GATE_INSTRUMENTS,isHidden:hidden,onState:state=>{if(["request-failed","cache-unavailable","cache-write-failed","cache-read-failed","realtime-write-verification-failed"].includes(state.status))console.warn("[V14 Gate data]",state);if(["cache-integrity-mismatch","realtime-write-verification-failed","websocket-resync-failed"].includes(state.status)&&!destroyed&&!hidden())void maintenance?.run("integrity-mismatch",state.key);}});
 backfill=createV10BackfillSystem({instruments:GATE_INSTRUMENTS,isHidden:hidden,getActiveSelection:()=>controller?.state||{},refreshServerTime:()=>controller.refreshServerTimeIfStale(),verifySeries:({contract,timeframe})=>controller.reconcileBackfillUpdate(contract,timeframe),onSeriesUpdated:({contract,timeframe})=>controller.reconcileBackfillUpdate(contract,timeframe),onState:state=>{if(["backfill-series-failed","backfill-engine-failed"].includes(state.status))console.warn("[V14 Gate backfill]",state);}});
 maintenance=createKlineMaintenanceCoordinator({controller,backfill,isHidden:hidden});
-function selectSymbol(symbol){const item=activeUniverse.find(x=>x.symbol===symbol),contract=GATE_CONTRACTS[symbol];if(!item||!contract)return Promise.resolve(false);drawingTools.setSymbol(symbol);return controller.select(symbol,contract,timeframe);}
+async function selectKlineSeries(symbol,contract,tf){const selected=await controller.select(symbol,contract,tf);if(selected&&universeReady&&!hidden())void maintenance.run("reconnect","gate-usdt:"+contract+":"+tf);return selected;}\nfunction selectSymbol(symbol){const item=activeUniverse.find(x=>x.symbol===symbol),contract=GATE_CONTRACTS[symbol];if(!item||!contract)return Promise.resolve(false);drawingTools.setSymbol(symbol);return selectKlineSeries(symbol,contract,timeframe);}
 const cardTickerLastUpdate=new Map();
 async function refreshCardQuotes(){
  if(hidden()||typeof window.updateQuotes!=="function")return;
@@ -71,7 +71,7 @@ function startMarketSubscriptions(){
   onCandle:(contract,tf,rows,meta)=>{void controller.ingestRealtime(contract,tf,rows,meta).catch(error=>console.warn("[V14 Gate realtime]",error));},
   onTicker:(contract,row)=>{const quote=normalizeGateCardTicker(row),item=INSTRUMENTS.find(entry=>GATE_CONTRACTS[entry.symbol]===contract);if(quote&&item){cardTickerLastUpdate.set(contract,Date.now());window.updateQuotes?.([[item.index,quote.last,quote.open]]);}},
   onTickerStale:()=>void refreshCardQuotes(),
-  onResync:()=>{void controller.resyncLatest();void refreshCardQuotes()},
+  onResync:()=>{void maintenance.run("reconnect");void refreshCardQuotes()},
   isHidden:hidden,
   onState:state=>{if(state.status!=="websocket-update"&&state.status!=="websocket-ticker-update")console.info("[V14 Gate WS]",state);}
  });
@@ -95,7 +95,7 @@ function beginTransition(target){
   transitionTimer=setTimeout(async()=>{
    transitionTimer=null;if(destroyed||hidden()||run!==transitionRun)return;
    let applied=false;
-   try{applied=await controller.select(item.symbol,GATE_CONTRACTS[item.symbol],timeframe);}
+   try{applied=await selectKlineSeries(item.symbol,GATE_CONTRACTS[item.symbol],timeframe);}
    catch(error){console.warn("[V13] timeframe selection failed",error);}
    if(destroyed||hidden()||run!==transitionRun)return;
    const selected=controllerState();
@@ -110,7 +110,7 @@ function beginTransition(target){
     sendTimeframeState(timeframe);sendLogoTimeframe(timeframe);
     if(previousItem){
      try{
-      const restored=await controller.select(previousItem.symbol,GATE_CONTRACTS[previousItem.symbol],timeframe),state=controllerState();
+      const restored=await selectKlineSeries(previousItem.symbol,GATE_CONTRACTS[previousItem.symbol],timeframe),state=controllerState();
       if(restored!==true||state.symbol!==previousItem.symbol||state.contract!==previousItem.contract||state.timeframe!==timeframe){
        console.warn("[V13] previous timeframe restore not committed",{restored,actual:state});
       }
@@ -137,7 +137,7 @@ function beginTransition(target){
   if(timeframeChanged){timeframe=next.timeframe;try{localStorage.setItem(STORAGE,timeframe)}catch{}if(!queuedTarget||queuedTarget.timeframe===timeframe)sendTimeframeState(timeframe);sendLogoTimeframe(timeframe);}
   const item=sessionQueue[logoIndex];
   if(symbolChanged)drawingTools.setSymbol(item.symbol);
-  let selected=false;try{selected=await controller.select(item.symbol,GATE_CONTRACTS[item.symbol],timeframe);}catch(error){console.warn("[V13] selection failed",error);}
+  let selected=false;try{selected=await selectKlineSeries(item.symbol,GATE_CONTRACTS[item.symbol],timeframe);}catch(error){console.warn("[V13] selection failed",error);}
   if(destroyed||hidden()||run!==transitionRun)return;
   const state=controllerState(),selectionCommitted=state.symbol===item.symbol&&state.contract===item.contract&&state.timeframe===timeframe;
   if(!selectionCommitted){
