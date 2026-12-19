@@ -16,7 +16,7 @@ test("K-line series reads use a bounded LRU hot cache before IndexedDB", async (
 
 test("K-line writes refresh local hot rows and broadcast cross-tab invalidation", async () => {
   const source = await readFile(new URL("../kline/gate-kline-controller.js", import.meta.url), "utf8");
-  assert.match(source, /const updatedRows=merge\(hot\.candles\|\|\[\],rows\)/);
+  assert.match(source, /updatedRows=merge\(hot\.candles\|\|\[\],rows\)/);
   assert.match(source, /hotCacheChannel\?\.postMessage\(\{key\}\)/);
   assert.match(source, /hotCacheChannel\.onmessage=event=>\{const key=event\.data\?\.key;[\s\S]*?hotSeriesCache\.delete\(key\)/);
   assert.match(source, /function destroy\(\)[\s\S]*?hotCacheChannel\?\.close\(\)/, "controller teardown must close its BroadcastChannel");
