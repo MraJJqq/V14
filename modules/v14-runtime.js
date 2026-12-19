@@ -111,42 +111,42 @@ function beginTransition(target){
  if(!symbolChanged&&timeframeChanged){
   app.classList.add("is-symbol-transitioning");
   timeframe=next.timeframe;try{localStorage.setItem(STORAGE,timeframe)}catch{}if(!queuedTarget||queuedTarget.timeframe===timeframe)sendTimeframeState(timeframe);sendLogoTimeframe(timeframe);
-  const item=sessionQueue[logoIndex],previousItem=sessionQueue[previousState.symbolIndex];
-  // Keep the old candles mounted until the full fade-out has completed.
-  transitionTimer=setTimeout(async()=>{
-   transitionTimer=null;if(destroyed||hidden()||run!==transitionRun)return;
-   let applied=false;
-   try{applied=await controller.select(item.symbol,GATE_CONTRACTS[item.symbol],timeframe);}
-   catch(error){console.warn("[V14] timeframe selection failed",error);}
-   if(destroyed||hidden()||run!==transitionRun)return;
-   const selected=controllerState();
-   const committed=applied===true&&selected.symbol===item.symbol&&selected.contract===GATE_CONTRACTS[item.symbol]&&selected.timeframe===timeframe;
-   if(!committed){
-    console.warn("[V13] timeframe selection not committed; restoring previous timeframe",{
-     expected:{symbol:item.symbol,contract:GATE_CONTRACTS[item.symbol],timeframe},
-     actual:{symbol:selected.symbol,contract:selected.contract,timeframe:selected.timeframe},
-     selectionApplied:applied
-    });
-    timeframe=previousState.timeframe;try{localStorage.setItem(STORAGE,timeframe)}catch{}
-    sendTimeframeState(timeframe);sendLogoTimeframe(timeframe);
-    if(previousItem){
-     try{
-      const restored=await controller.select(previousItem.symbol,GATE_CONTRACTS[previousItem.symbol],timeframe),state=controllerState();
-      if(restored!==true||state.symbol!==previousItem.symbol||state.contract!==previousItem.contract||state.timeframe!==timeframe){
-       console.warn("[V13] previous timeframe restore not committed",{restored,actual:state});
-      }
-     }catch(error){console.warn("[V13] previous timeframe restore failed",error);}
-    }
+  // Match V13: start loading the target timeframe immediately during fade-out.
+  const item=sessionQueue[logoIndex],previousItem=sessionQueue[previousState.symbolIndex],selectionStarted=Date.now();
+  let applied=false;
+  try{applied=await controller.select(item.symbol,GATE_CONTRACTS[item.symbol],timeframe);}
+  catch(error){console.warn("[V14] timeframe selection failed",error);}
+  if(destroyed||hidden()||run!==transitionRun)return;
+  const fadeRemaining=Math.max(0,1500-(Date.now()-selectionStarted));
+  if(fadeRemaining>0)await new Promise(resolve=>setTimeout(resolve,fadeRemaining));
+  if(destroyed||hidden()||run!==transitionRun)return;
+  const selected=controllerState();
+  const committed=applied===true&&selected.symbol===item.symbol&&selected.contract===GATE_CONTRACTS[item.symbol]&&selected.timeframe===timeframe;
+  if(!committed){
+   console.warn("[V14] timeframe selection not committed; restoring previous timeframe",{
+    expected:{symbol:item.symbol,contract:GATE_CONTRACTS[item.symbol],timeframe},
+    actual:{symbol:selected.symbol,contract:selected.contract,timeframe:selected.timeframe},
+    selectionApplied:applied
+   });
+   timeframe=previousState.timeframe;try{localStorage.setItem(STORAGE,timeframe)}catch{}
+   sendTimeframeState(timeframe);sendLogoTimeframe(timeframe);
+   if(previousItem){
+    try{
+     const restored=await controller.select(previousItem.symbol,GATE_CONTRACTS[previousItem.symbol],timeframe),state=controllerState();
+     if(restored!==true||state.symbol!==previousItem.symbol||state.contract!==GATE_CONTRACTS[previousItem.symbol]||state.timeframe!==timeframe){
+      console.warn("[V14] previous timeframe restore not committed",{restored,actual:state});
+     }
+    }catch(error){console.warn("[V14] previous timeframe restore failed",error);}
    }
-   if(destroyed||hidden()||run!==transitionRun)return;
-   // New candles are now committed; fade them in, then release the transition lock.
-   app.classList.remove("is-symbol-transitioning");
-   transitionTimer=setTimeout(()=>{
-    transitionTimer=null;if(destroyed||hidden()||run!==transitionRun)return;
-    transitionActive=false;activeTarget=null;const queued=queuedTarget;queuedTarget=null;
-    if(queued&&(queued.symbolIndex!==logoIndex||queued.timeframe!==timeframe))beginTransition(queued);
-    else if(!interactionLocks.size&&!userRotationPaused)scheduleSymbolRotation();
-   },1500);
+  }
+  if(destroyed||hidden()||run!==transitionRun)return;
+  // New candles are now committed and the fade-out has elapsed; fade them in.
+  app.classList.remove("is-symbol-transitioning");
+  transitionTimer=setTimeout(()=>{
+   transitionTimer=null;if(destroyed||hidden()||run!==transitionRun)return;
+   transitionActive=false;activeTarget=null;const queued=queuedTarget;queuedTarget=null;
+   if(queued&&(queued.symbolIndex!==logoIndex||queued.timeframe!==timeframe))beginTransition(queued);
+   else if(!interactionLocks.size&&!userRotationPaused)scheduleSymbolRotation();
   },1500);
   return;
  }
