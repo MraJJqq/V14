@@ -318,6 +318,9 @@ test("Gate card quotes use the shared WebSocket with bounded REST fallback", asy
   assert.ok(runtime.includes("attempt<3"));
   assert.ok(runtime.includes("new AbortController()"));
   assert.doesNotMatch(runtime, /300000|foregroundInterval/);
+  assert.ok(runtime.includes("cardTickerLastUpdate.set(contract,Date.now())"));
+  assert.ok(runtime.includes("cardTickerLastUpdate.get(contract)||0)>requestStartedAt"));
+  assert.ok(runtime.includes("const requestStartedAt=Date.now()"));
 });
 
 test("EMA renders from available local history while backfill continues", async () => {

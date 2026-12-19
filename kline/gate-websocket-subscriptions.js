@@ -147,7 +147,7 @@ export function createGateWebSocketSubscriptions({
      subscribeTickerBatch("subscribe-error");return;
     }
     if(Number(message.id)===tickerSubscribeId){
-     tickerAcknowledged=true;if(tickerAckTimer){clearTimeoutImpl(tickerAckTimer);tickerAckTimer=0}
+     tickerAcknowledged=true;if(tickerAckTimer){clearTimeoutImpl(tickerAckTimer);tickerAckTimer=0}if(tickerRetryBatchTimer){clearTimeoutImpl(tickerRetryBatchTimer);tickerRetryBatchTimer=0}
      onState({status:"websocket-ticker-subscription-ready",contracts:tickerContracts.length});
     }
     return;

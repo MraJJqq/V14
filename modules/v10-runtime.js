@@ -20,6 +20,7 @@ const klineHost=document.getElementById("kline-host"),STORAGE="vegas-v14-selecte
 let timeframe="4H",destroyed=false,logoIndex=0,rotationTimer=null,transitionTimer=null,interactionResumeTimer=null,userRotationPaused=false;
 let transitionActive=false,activeTarget=null,queuedTarget=null,transitionRun=0;
 let quoteBusy=false,quoteAbort=null;
+const cardTickerLastUpdate=new Map();
 const interactionLocks=new Set();
 try{const saved=localStorage.getItem(STORAGE);if(["15m","30m","1H","4H","8H"].includes(saved))timeframe=saved}catch(_){}
 let sessionQueue=[...createSessionQueue()],previous="";
@@ -85,7 +86,7 @@ let backfill=null,maintenance=null,subscriptionManager=null;
 const controller=createGateKlineController({frame:{contentWindow:view},instruments:GATE_INSTRUMENTS,isHidden:isRuntimeHidden,onState:s=>{if(s.status==="request-failed"||s.status==="cache-unavailable"||s.status==="cache-write-failed"||s.status==="cache-read-failed"||s.status==="ema-cache-write-failed"||s.status==="realtime-write-verification-failed")console.warn("[VEGAS V10 data]",s);if((s.status==="cache-integrity-mismatch"||s.status==="realtime-write-verification-failed"||s.status==="websocket-resync-failed")&&!destroyed&&!isRuntimeHidden())void (maintenance?maintenance.run("integrity-mismatch",s.key):backfill?.requestRepair("integrity-mismatch",s.key));}});
 backfill=createV10BackfillSystem({instruments:GATE_INSTRUMENTS,isHidden:isRuntimeHidden,verifySeries:({contract,timeframe})=>controller.reconcileBackfillUpdate(contract,timeframe),onSeriesUpdated:({contract,timeframe})=>controller.reconcileBackfillUpdate(contract,timeframe),onState:s=>{if(s.status==="backfill-series-failed"||s.status==="backfill-engine-failed")console.warn("[VEGAS V10 backfill]",s);else if(s.status==="backfill-finished")console.info("[VEGAS V10 backfill]",s)}});
 maintenance=createKlineMaintenanceCoordinator({controller,backfill,isHidden:isRuntimeHidden});
-subscriptionManager=createGateWebSocketSubscriptions({instruments:GATE_INSTRUMENTS,onCandle:(contract,timeframe,rows)=>controller.ingestRealtime(contract,timeframe,rows),onTicker:(contract,row)=>{const quote=normalizeGateCardTicker(row),item=INSTRUMENTS.find(entry=>GATE_CONTRACTS[entry.symbol]===contract);if(quote&&item&&typeof window.updateQuotes==="function")window.updateQuotes([[item.index,quote.last,quote.open]])},onTickerStale:()=>{void refreshCardQuotes()},onResync:()=>{void controller.resyncLatest();void refreshCardQuotes()},onState:s=>{if(s.status==="websocket-ticker-ack-timeout"||s.status==="websocket-ticker-subscribe-failed"||s.status==="websocket-ticker-server-error")void refreshCardQuotes();if(s.status!=="websocket-update"&&s.status!=="websocket-ticker-update")console.info("[VEGAS V14 subscription]",s)}});
+subscriptionManager=createGateWebSocketSubscriptions({instruments:GATE_INSTRUMENTS,onCandle:(contract,timeframe,rows)=>controller.ingestRealtime(contract,timeframe,rows),onTicker:(contract,row)=>{const quote=normalizeGateCardTicker(row),item=INSTRUMENTS.find(entry=>GATE_CONTRACTS[entry.symbol]===contract);if(quote&&item){cardTickerLastUpdate.set(contract,Date.now());if(typeof window.updateQuotes==="function")window.updateQuotes([[item.index,quote.last,quote.open]])}},onTickerStale:()=>{void refreshCardQuotes()},onResync:()=>{void controller.resyncLatest();void refreshCardQuotes()},onState:s=>{if(s.status==="websocket-ticker-ack-timeout"||s.status==="websocket-ticker-subscribe-failed"||s.status==="websocket-ticker-server-error")void refreshCardQuotes();if(s.status!=="websocket-update"&&s.status!=="websocket-ticker-update")console.info("[VEGAS V14 subscription]",s)}});
 lifecycle.listen(window,"unhandledrejection",event=>console.error("[VEGAS V10 unhandled rejection]",event.reason));
 lifecycle.listen(window,"error",event=>console.error("[VEGAS V10 runtime error]",event.message,event.filename,event.lineno));
 function selectSymbol(symbol){const item=INSTRUMENTS.find(x=>x.symbol===symbol),contract=GATE_CONTRACTS[symbol];if(!item||!contract){console.warn("[VEGAS V10] Unknown symbol:",symbol);return Promise.resolve(false);}drawingTools.setSymbol(symbol);return controller.select(symbol,contract,timeframe);}
@@ -204,7 +205,7 @@ function startSymbolRotation(){if(destroyed||isRuntimeHidden())return;sendLogoSt
 function stopSymbolRotation(){transitionRun++;clearRotationTimers();transitionActive=false;activeTarget=null;queuedTarget=null;app.classList.remove("is-symbol-transitioning");}
 async function refreshCardQuotes(){
  if(destroyed||isRuntimeHidden()||quoteBusy||typeof window.updateQuotes!=="function")return;
- quoteBusy=true;const abort=new AbortController();quoteAbort=abort;
+ quoteBusy=true;const requestStartedAt=Date.now(),abort=new AbortController();quoteAbort=abort;
  try{
   let rows=null,lastError=null;
   for(let attempt=0;attempt<3;attempt++){
@@ -215,7 +216,8 @@ async function refreshCardQuotes(){
   if(destroyed||isRuntimeHidden())return;
   const byContract=new Map(rows.map(row=>[String(row.contract||""),row])),updates=[];
   for(const item of INSTRUMENTS){
-   const row=byContract.get(GATE_CONTRACTS[item.symbol]);if(!row)continue;
+   const contract=GATE_CONTRACTS[item.symbol];if((cardTickerLastUpdate.get(contract)||0)>requestStartedAt)continue;
+   const row=byContract.get(contract);if(!row)continue;
    const last=Number(row.last);if(!Number.isFinite(last)||last<=0)continue;
    const change=Number(row.change_price);let open=Number.isFinite(change)?last-change:NaN;
    if(!(open>0)){const pct=Number(row.change_percentage);if(Number.isFinite(pct)&&pct>-100)open=last/(1+pct/100);}
