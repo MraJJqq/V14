@@ -867,7 +867,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
     const writeInfo=writeCommitInfo.get(key)||null;writeCommitInfo.delete(key);
     const realtimeWrite=/websocket|realtime/i.test(String(p.status||"")),sameCandleRealtimeWrite=realtimeWrite&&p.rows.length===1&&!!writeInfo&&!emaNeedsRepair.has(key)&&writeInfo.previousNewestTimestamp!==null&&writeInfo.previousNewestTimestamp===writeInfo.newestTimestamp&&p.rows[0].t===writeInfo.newestTimestamp;
     const emaResult=sameCandleRealtimeWrite?{status:"unchanged",updated:false,deferred:false,snapshot:await read(key)}:await updateEmaCache(key,p.rows),snapshot=emaResult.snapshot||await read(key);
-    if(!sameCandleRealtimeWrite){if(emaResult.updated===true&&!emaResult.deferred)emaNeedsRepair.delete(key);else if(emaResult.status==="failed")emaNeedsRepair.add(key)}
+    if(!sameCandleRealtimeWrite){if(emaResult.status==="failed")emaNeedsRepair.add(key);else emaNeedsRepair.delete(key)}
     if(emaResult.status==="failed")throw new Error("EMA persistence failed after K-line write");
     let emaValues=emaResult.values||null;
     const seriesTimeframe=key.slice(key.lastIndexOf(":")+1),previousTail=writeInfo?.previousNewestTimestamp==null?[]:[{t:writeInfo.previousNewestTimestamp}],recentGaps=realtimeWrite&&["15m","30m","1H","4H","8H"].includes(seriesTimeframe)?findRealtimeCandleGaps(previousTail,p.rows,seriesTimeframe):[];
