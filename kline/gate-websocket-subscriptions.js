@@ -189,11 +189,17 @@ export function createGateWebSocketSubscriptions({
     return;
    }
    if(message.channel!==CHANNEL||message.event!=="update"||!Array.isArray(message.result))return;
+   const pushTime=Number(message.time_ms)||Number(message.time)*1000||Date.now();
    for(const row of message.result){
     const identity=String(row?.n||""),separator=identity.indexOf("_");
     if(separator<=0)continue;
     const sub=byKey.get(identity.slice(0,separator)+"|"+identity.slice(separator+1));
-    if(sub)onCandle(sub.contract,sub.timeframe,[row]);
+    if(!sub)continue;
+    const series=sub.contract+"|"+sub.timeframe,previous=lastPush.get(series)||0;
+    // Match V13: ignore older exchange pushes while allowing equal-time updates.
+    if(pushTime<previous)continue;
+    lastPush.set(series,pushTime);
+    onCandle(sub.contract,sub.timeframe,[row],{pushTime});
    }
   };
   ws.onerror=()=>{try{ws.close()}catch(_){}};
