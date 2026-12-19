@@ -197,7 +197,7 @@ test("resume detects and repairs a completed-cache gap outside the offline windo
  localStorage.setItem("vegas-v14-backfill-lifecycle-v2",JSON.stringify({backgroundAt:now-60000}));
  globalThis.fetch=async input=>{
   const url=new URL(String(input)),from=Number(url.searchParams.get("from")),to=Number(url.searchParams.get("to"));
-  if(Number.isFinite(from)&&Number.isFinite(to)){
+  if(url.searchParams.has("from")&&url.searchParams.has("to")){
    if(from<=oldest&&to>=latest){boundaryAuditRequests++;return response(rows.map(row=>row))}
    if(to<oldest){boundaryAuditRequests++;return response([])}
    if(from===missing&&to===missing){targetedRequests++;return response([candle(missing)])}
