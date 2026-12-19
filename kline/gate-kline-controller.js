@@ -890,7 +890,20 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
   for(const row of incoming){const prior=byTime.get(row.t);if(!prior||row.t===latestTime&&candleSourceWins(row,prior))byTime.set(row.t,row)}
   return [...byTime.values()].sort((a,b)=>a.t-b.t);
  }
- function render(rows,token=selection,tf=timeframe,emaValues=null,deferEma=false,preserveViewport=true,preserveEma=false){if(stopped||token!==selection||tf!==timeframe)return false;void deferEma;const w=frame?.contentWindow;if(!w)return false;const sourceRows=normalize(rows,tf),displayRows=normalize(sourceRows,tf),emaRows=emaCandlesForRender(sourceRows,displayRows,false),hasEma=!!emaValues&&typeof emaValues==="object"&&!Array.isArray(emaValues),sameSeries=loadedKey===keyOf(contract,tf);if(hasEma){w.setCandles?.(displayRows,{preserveViewport});w.setVegasEmaCandles?.(emaRows,emaValues,false)}else if(preserveEma&&sameSeries){w.setCandles?.(displayRows,{preserveViewport});w.setVegasEmaCandles?.(emaRows,null,true)}else{w.setVegasEmaCandles?.([],{ },false);w.setCandles?.(displayRows,{preserveViewport});w.setVegasEmaCandles?.(emaRows,null,false)}w.setHistoryStatus?.(symbol,displayRows.length,complete,complete?"ready":"loading","",tf);return true}
+ function render(rows,token=selection,tf=timeframe,emaValues=null,deferEma=false,preserveViewport=true,preserveEma=false){
+  if(stopped||token!==selection||tf!==timeframe)return false;
+  void deferEma;
+  const w=frame?.contentWindow;if(!w)return false;
+  const sourceRows=normalize(rows,tf),displayRows=normalize(sourceRows,tf),emaRows=emaCandlesForRender(sourceRows,displayRows,false);
+  const hasEma=!!emaValues&&typeof emaValues==="object"&&!Array.isArray(emaValues),sameSeries=loadedKey===keyOf(contract,tf);
+  if(hasEma){w.setCandles?.(displayRows,{preserveViewport});w.setVegasEmaCandles?.(emaRows,emaValues,false)}
+  else if(preserveEma&&sameSeries){w.setCandles?.(displayRows,{preserveViewport});w.setVegasEmaCandles?.(emaRows,null,true)}
+  else{w.setVegasEmaCandles?.([],{ },false);w.setCandles?.(displayRows,{preserveViewport});w.setVegasEmaCandles?.(emaRows,null,false)}
+  const closedCount=displayRows.reduce((count,row)=>count+(isClosedCandle(row,tf)?1:0),0);
+  const historyStatus=complete?(closedCount>=Math.max(...EMA_PERIODS)?"ready":"exchange-history-exhausted"):"incomplete";
+  w.setHistoryStatus?.(symbol,closedCount,Boolean(complete),historyStatus,null,tf);
+  return true;
+ }
  function current(token=selection){return !stopped&&token===selection}
  async function resyncLatest(){
   if(resyncPromise)return resyncPromise;
