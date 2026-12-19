@@ -546,7 +546,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
     // verification is reserved for explicit rebuilds and targeted repair.
     const verified=full?await readEmaSeries(key,sourceRows,db):null;
     if(full&&!verified)throw new Error("EMA full-series rebuild verification failed");
-    EMA_DISPLAY_HOT_CACHE.delete(key);
+    const hotEma=EMA_DISPLAY_HOT_CACHE.get(key);if(!hotEma||!sameEmaSourceRows(hotEma.rows,sourceRows,tf))EMA_DISPLAY_HOT_CACHE.delete(key);
     onState({status:"ema-cache-updated",key,readiness,candleCount:sourceRows.length,historyBoundaryReached:snapshot.historyBoundaryReached===true});
     return {status:"updated",updated:true,deferred:false,readiness,values:verified,snapshot};   }catch(error){
     markDBUnavailable(error);
@@ -806,6 +806,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
     if(isActive(contract,timeframe)&&key===keyOf(contract,timeframe)&&canWork()&&!pendingWrites.has(key)){
      if(emaResult.updated&&!emaValues){const db=await getDB();emaValues=db?await readEmaSeries(key,snapshot.candles,db):null;if(!emaValues)throw new Error("Active EMA display read failed after incremental update")}
      candles=merge(snapshot.candles||[]);loadedKey=key;complete=isHistorySnapshotVerified(snapshot,candles,timeframe);
+     if(emaValues)setHotEma(key,candles,emaValues,emaSourceSignature(candles));else EMA_DISPLAY_HOT_CACHE.delete(key);
      render(candles,selection,timeframe,emaValues||null,emaResult.deferred);
     }
     const seriesTimeframe=key.slice(key.lastIndexOf(":")+1);
