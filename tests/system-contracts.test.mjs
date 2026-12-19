@@ -600,3 +600,10 @@ test("both K-line engines share one prioritized Gate request scheduler", async (
   assert.match(scheduler, /return subscribe\(existing, signal\)/);
   assert.doesNotMatch(backfill,/tf==="2H"|twoHour|interval:"1d"/);
 });
+
+test("K-line symbol rotation starts paused by default, matching V13", async () => {
+  const runtime = await source("modules/v10-runtime.js");
+  assert.match(runtime, /interactionResumeTimer=null,userRotationPaused=true/);
+  assert.match(runtime, /function startSymbolRotation\(\)\{if\(destroyed\|\|isRuntimeHidden\(\)\)return;sendLogoState\(\);scheduleSymbolRotation\(\);\}/);
+  assert.match(runtime, /userRotationPaused\|\|transitionActive/);
+});
