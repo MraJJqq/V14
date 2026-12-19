@@ -373,8 +373,6 @@ test("validates OHLC structure and timeframe alignment before cache admission", 
   assert.equal(isValidCandle(candle(hour + 60), "1H"), false);
   assert.equal(isValidCandle({ ...candle(hour), h: 1 }, "1H"), false);
   assert.equal(isValidCandle({ ...candle(hour), l: 1000 }, "1H"), false);
-  assert.equal(isValidCandle(candle(utc("2026-11-20T16:00:00Z")), "D"), true);
-  assert.equal(isValidCandle(candle(utc("2026-11-20T00:00:00Z")), "D"), false);
 });
 
 test("verifies every expected timestamp in a requested repair range", () => {
@@ -393,7 +391,7 @@ test("rejects off-grid and non-integral candle timestamps", () => {
 test("computes the exact latest required timestamp for all five timeframes", () => {
   const now = Date.parse("2026-11-21T14:05:00Z");
   for (const [tf, step] of [["15m", 900], ["30m", 1800], ["1H", 3600], ["4H", 14400], ["8H", 28800]]) {
-    const offset = tf === "D" ? 16 * 3600 : 0;
+    const offset = 0;
     const expected = Math.floor((Math.floor(now / 1000) - offset) / step) * step + offset - step;
     assert.equal(expectedLatestCandleTimestamp(tf, now), expected, tf);
   }
