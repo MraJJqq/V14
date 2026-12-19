@@ -151,15 +151,19 @@ test("renderer never carries stale EMA into an unpaired K-line snapshot", async 
   assert.match(render[0], /setVegasEmaCandles\?\.\(\[\],\{\s*\},false\);w\.setCandles/,
     "unpaired K-line rows must clear the previous EMA overlay before painting");
   assert.doesNotMatch(render[0], /preserveExisting|displayedEmaKey/,
-    "the controller must not reuse EMA values from an earlier candle snapshot");
+    "the renderer must not reuse EMA values from an earlier candle snapshot");
   assert.match(source, /const cachedEmaPromise=readEmaDisplayCacheForSelection\(key,\{getDB,getHotSeries\}\)/,
-    "EMA cache retrieval must start in parallel with the K-line cache read");
-  assert.match(source, /const \[cached,cachedEmaPayload\]=await Promise\.all\(\[read\(key\),cachedEmaPromise\]\)/,
-    "both cache reads must complete before the first selected-series render");
-  assert.match(source, /const displayEma=cachedEmaPayload&&sameEmaSourceRows\(candles,cachedEmaPayload\.rows,tf\)\?cachedEmaPayload\.values:null/,
-    "EMA is displayed only when its source rows match the selected K-line rows");
-  assert.doesNotMatch(source, /cachedEmaPromise\.then\(payload=>[\s\S]*?setVegasEmaCandles/,
-    "EMA cache completion must not paint independently ahead of its matching K-line series");
+    "EMA cache preparation starts independently from the K-line read");
+  assert.match(source, /const cached=await read\(key\)/,
+    "the selected K-line cache is awaited independently");
+  assert.match(source, /render\(candles,token,tf,null,false,false\)/,
+    "the cached K-line snapshot is painted without waiting for EMA");
+  assert.match(source, /const cachedEmaPayload=await cachedEmaPromise/,
+    "EMA cache is awaited only inside the background task");
+  assert.match(source, /sameEmaSourceRows\(candles,cachedEmaPayload\.rows,tf\)/,
+    "background EMA is accepted only when its source rows match active K-lines");
+  assert.match(source, /if\(!current\(token\)\|\|!canWork\(\)\|\|loadedKey!==key\)return/,
+    "a stale background EMA task cannot overwrite a later selection");
   assert.doesNotMatch(render[0], /!complete\|\|!emaValues/);
 });
 
