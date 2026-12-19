@@ -46,3 +46,19 @@ test("normalizes Gate ticker last and daily open prices",()=>{
  assert.deepEqual(normalizeGateCardTicker({contract:"BTC_USDT",last:"110",change_percentage:"10"}),{contract:"BTC_USDT",last:110,open:100});
  assert.equal(normalizeGateCardTicker({contract:"BTC_USDT",last:"0"}),null);
 });
+
+test("drops out-of-order Gate candle pushes per contract and timeframe",()=>{
+ FakeWebSocket.instances.length=0;const timers=fakeTimers(),updates=[];
+ const manager=createGateWebSocketSubscriptions({
+  instruments:[{symbol:"BTC",gateContract:"BTC_USDT"}],
+  onCandle:(contract,timeframe,rows,meta)=>updates.push({contract,timeframe,close:rows[0].c,pushTime:meta.pushTime}),
+  WebSocketImpl:FakeWebSocket,setTimeoutImpl:timers.setTimeout,clearTimeoutImpl:timers.clearTimeout,
+  setIntervalImpl:timers.setInterval,clearIntervalImpl:timers.clearInterval
+ });
+ manager.start();const ws=FakeWebSocket.instances[0];ws.open();
+ const candle=(close,time)=>ws.message({channel:"futures.candlesticks",event:"update",time,result:[{n:"1h_BTC_USDT",t:"100",o:"1",h:"2",l:"1",c:String(close),v:"3"}]});
+ candle(10,100);candle(9,99);candle(11,100);candle(12,101);
+ assert.deepEqual(updates.map(item=>item.close),["10","11","12"]);
+ assert.deepEqual(updates.map(item=>item.pushTime),[100000,100000,101000]);
+ manager.destroy();
+});
