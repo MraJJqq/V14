@@ -898,12 +898,13 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
   frame?.contentWindow?.migrateLegacyViewportKey?.(key);
   const volatileRows=merge(memoryCache.get(key)?.candles||[]);
   try{
-   // Read the K-line and EMA caches in parallel, then submit one matched display snapshot.
+   // K-line cache is the first display source. EMA cache lookup and validation
+   // continue independently and must never delay the initial K-line render.
    const cachedEmaPromise=readEmaDisplayCacheForSelection(key,{getDB,getHotSeries}).catch(error=>{
     onState({symbol:nextSymbol,contract:c,timeframe:tf,status:"ema-cache-read-failed",error:String(error?.message||error)});
     return null;
    });
-   const [cached,cachedEmaPayload]=await Promise.all([read(key),cachedEmaPromise]);
+   const cached=await read(key);
    if(!current(token)||!canWork())return false;
    const cachedRows=Array.isArray(cached.candles)?cached.candles:[];
    const displayRows=cachedRows;
@@ -916,28 +917,32 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
    }
    complete=cachedRows.length?isHistorySnapshotVerified(cached,cachedRows,tf):(sameSelectedSeries?previousComplete:false);
    onState({symbol,contract,timeframe,count:cachedRows.length,historyComplete:complete,status:"cache-loaded"});
-   const displayEma=cachedEmaPayload&&sameEmaSourceRows(candles,cachedEmaPayload.rows,tf)?cachedEmaPayload.values:null;
-   // Rendering is a presentation concern: a missing or temporarily unavailable view
-   // must not abort cache migration or EMA verification/rebuild.
-   const displayCommitted=render(candles,token,tf,displayEma,false,false);
+   // Commit cached K-lines now, without waiting for IndexedDB EMA reads.
+   const displayCommitted=render(candles,token,tf,null,false,false);
    if(!displayCommitted)onState({symbol,contract,timeframe:tf,key,status:"view-render-deferred",dataReady:true});
-   if(displayEma)onState({status:"ema-cache-display-ready",key,candleCount:cachedEmaPayload.rows.length,source:cachedEmaPayload.source,synchronized:true});
 
-   // Full signatures, source compatibility and rebuilds run after the paired cache display.
    void restoreEmaRepairTasks().catch(error=>onState({status:"ema-repair-task-recovery-failed",error:String(error?.message||error)}));
-   if(cachedRows.length){
-    void (async()=>{
-     try{
-      const cachedEma=cachedEmaPayload&&sameEmaSourceRows(candles,displayRows,tf)?cachedEmaPayload.values:null;
-      // Full signatures, source compatibility and rebuilds run after independent cache display.
-      const displayDB=await displayDBPromise;
-      const verifiedEma=await loadOrRebuildEmaSeries(key,displayRows,cached,displayDB,cachedEma,true);
-      if(!current(token)||!canWork()||loadedKey!==key||!sameEmaSourceRows(candles,displayRows,tf)||!verifiedEma)return;
-      onState({status:"ema-cache-background-verified",key,candleCount:displayRows.length,source:"indexeddb"});
-      render(candles,token,tf,verifiedEma,false,false);
-     }catch(error){onState({symbol,contract:c,timeframe:tf,status:"ema-load-deferred",error:String(error?.message||error)})}
-    })();
-   }
+   void (async()=>{
+    try{
+     const cachedEmaPayload=await cachedEmaPromise;
+     if(!current(token)||!canWork()||loadedKey!==key)return;
+     const displayEma=cachedEmaPayload&&sameEmaSourceRows(candles,cachedEmaPayload.rows,tf)?cachedEmaPayload.values:null;
+     if(displayEma){
+      onState({status:"ema-cache-display-ready",key,candleCount:cachedEmaPayload.rows.length,source:cachedEmaPayload.source,synchronized:true});
+      // EMA is painted after its own cache becomes ready; preserve the K-line viewport.
+      render(candles,token,tf,displayEma,false,true);
+     }
+     if(!cachedRows.length)return;
+     const cachedEma=cachedEmaPayload&&sameEmaSourceRows(candles,displayRows,tf)?cachedEmaPayload.values:null;
+     const displayDB=await displayDBPromise;
+     const verifiedEma=await loadOrRebuildEmaSeries(key,displayRows,cached,displayDB,cachedEma,true);
+     if(!current(token)||!canWork()||loadedKey!==key||!sameEmaSourceRows(candles,displayRows,tf)||!verifiedEma)return;
+     onState({status:"ema-cache-background-verified",key,candleCount:displayRows.length,source:"indexeddb"});
+     render(candles,token,tf,verifiedEma,false,true);
+    }catch(error){
+     onState({symbol:nextSymbol,contract:c,timeframe:tf,status:"ema-load-deferred",error:String(error?.message||error)});
+    }
+   })();
 
    // Cached K-lines are the immediate display source. Realtime subscriptions update them;
    // the independent backfill engine owns every missing range and latest-tail repair.
