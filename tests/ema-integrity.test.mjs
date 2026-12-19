@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { EMA_PERIODS, calculateVegasEma, seedEmaValue, advanceEmaValue } from "../kline/ema-engine.js";
-import { closedEmaSourceSignature, isEmaCacheMetadataCompatible, isEmaLocalSourceReady, expectedLatestCandleTimestamp } from "../kline/gate-kline-controller.js";
+import { closedEmaSourceSignature, isEmaCacheMetadataCompatible, isEmaLocalSourceReady, expectedLatestCandleTimestamp, calculateEmaRows, buildIncrementalRealtimeEmaValues } from "../kline/gate-kline-controller.js";
 
 
 test("EMA cache remains reusable while only the in-progress candle changes", () => {
@@ -26,6 +26,31 @@ test("EMA cache remains reusable while only the in-progress candle changes", () 
   changedClosed.at(-2).c += 1;
   assert.equal(isEmaCacheMetadataCompatible(meta, changedClosed, "1H"), false,
     "a closed-candle close correction must invalidate EMA cache");
+});
+
+test("incremental realtime EMA is numerically identical to a full V13-style closed-candle rebuild", () => {
+  const tf="1H",step=3600,bucket=Math.floor(Date.now()/(step*1000))*step;
+  const previousRows=Array.from({length:800},(_,index)=>{
+    const t=bucket-step-(799-index)*step,c=80+index*0.17+(index%9)*0.31;
+    return {t,o:c,h:c+1,l:c-1,c,v:10};
+  });
+  const nextRows=[...previousRows,{t:bucket,o:220,h:221,l:219,c:220,v:10}];
+  const beforeBoundary=bucket*1000-1000,afterBoundary=bucket*1000+1000;
+  const previousCalculated=calculateEmaRows(previousRows,tf,beforeBoundary);
+  const previousValues=Object.fromEntries(EMA_PERIODS.map(period=>[
+    String(period),Array.from(previousCalculated.get(period),value=>Number.isFinite(value)?value:null)
+  ]));
+  const incremental=buildIncrementalRealtimeEmaValues(previousRows,nextRows,tf,previousValues,afterBoundary);
+  const full=calculateEmaRows(nextRows,tf,afterBoundary);
+  for(const period of EMA_PERIODS){
+    const expected=Array.from(full.get(period),value=>Number.isFinite(value)?value:null);
+    assert.equal(incremental[String(period)].length,expected.length);
+    for(let index=0;index<expected.length;index++){
+      const actual=incremental[String(period)][index],target=expected[index];
+      if(target===null)assert.equal(actual,null,"EMA"+period+" index "+index+" should remain unavailable");
+      else assert.ok(Math.abs(actual-target)<1e-10,"EMA"+period+" index "+index+" must match a full rebuild");
+    }
+  }
 });
 
 test("all seven EMA periods use SMA seed and the standard recursive EMA formula", () => {
