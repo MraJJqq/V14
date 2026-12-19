@@ -13,10 +13,10 @@ test("V14 timeframe switching has no fade animation or 1.5-second delay",async()
  const start=runtime.indexOf("if(!symbolChanged&&timeframeChanged){");
  const end=runtime.indexOf("\n }\n app.classList.add",start);
  const branch=runtime.slice(start,end);
- assert.match(runtime,/async function beginTransition\\(target\\)\\{/);
- assert.match(branch,/await controller\\.select\\(item\\.symbol,GATE_CONTRACTS\\[item\\.symbol\\],timeframe\\)/);
+ assert.match(runtime,/async function beginTransition\(target\)\{/);
+ assert.match(branch,/await controller\.select\(item\.symbol,GATE_CONTRACTS\[item\.symbol\],timeframe\)/);
  assert.doesNotMatch(branch,/is-symbol-transitioning|1500|setTimeout/);
- assert.match(runtime,/app\\.classList\\.add\\("is-symbol-transitioning"\\)/);
+ assert.match(runtime,/app\.classList\.add\("is-symbol-transitioning"\)/);
 });
 test("only five native Gate periods are selectable",async()=>{
  const runtime=await read("modules/v14-runtime.js"),wheel=await read("modules/timeframe-switch/index.html"),logo=await read("modules/logo/logo.js");
