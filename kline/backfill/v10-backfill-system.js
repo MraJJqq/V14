@@ -9,7 +9,6 @@ const API="https://api.gateio.ws/api/v4/futures/usdt", PAGE=2000, CONCURRENCY=2;
 const TF=Object.freeze(["15m","30m","1H","4H","8H"]);
 const STEP=Object.freeze({"15m":900,"30m":1800,"1H":3600,"4H":14400,"8H":28800});
 const INTERVAL=Object.freeze({"15m":"15m","30m":"30m","1H":"1h","4H":"4h","8H":"8h"});
-const offset=()=>0;
 const keyOf=(contract,tf)=>"gate-usdt:"+contract+":"+tf;
 const normalize=(rows,tf)=>{
  const map=new Map(),step=STEP[tf],off=offset(tf);
@@ -69,7 +68,7 @@ async function requestRangePage(contract,tf,from,to,signal,seriesKey){
 export async function fetchTargetedCandle(contract,tf,timestamp,signal,seriesKey){
  const step=STEP[tf];
  if(!step||!Number.isSafeInteger(timestamp))throw new TypeError("Invalid targeted Gate candle request");
- const from=Math.max(offset(tf),timestamp-2*step),to=timestamp+3*step-1;
+ const from=Math.max(0,timestamp-2*step),to=timestamp+3*step-1;
  return (await requestRangePage(contract,tf,from,to,signal,seriesKey)).filter(row=>row.t===timestamp);
 }
 export function shouldRunFullHistoryAudit({forceSourceAudit=false,invalidRowCount=0,rowKeyMismatch=false,metadataBoundsMismatch=false,metadataCountMismatch=false,internalGapCount=0}={}){
@@ -275,8 +274,7 @@ export function createV10BackfillSystem({instruments=[],onState=()=>{},onSeriesU
   let boundary=isVerifiedHistoryBoundary(meta,key,rows,tf),boundaryStatus=boundary?(meta.historyBoundaryStatus||"verified-existing-proof"):"not-yet-confirmed",boundaryProof=boundary?meta.historyBoundaryProof:null,boundaryCandidatePending=false;
   if(!boundary&&canWork()){
    const oldest=rows[0].t;
-   if(oldest<=offset(tf)){boundary=true;boundaryStatus="epoch-floor-reached";boundaryProof={version:1,seriesKey:key,timeframe:tf,oldestTimestamp:oldest,method:boundaryStatus,verifiedAt:Date.now(),probeWindows:[],emptyWindows:0}}
-   else{
+   {
     let older;
     const from=Math.max(0,oldest-PAGE*step),to=oldest-1;older=await fetchRows(contract,tf,abort.signal,from,to);
     if(!older.length){
