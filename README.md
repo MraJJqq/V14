@@ -1,10 +1,11 @@
 # VEGAS V14 · Gate
 
-V14 is rebuilt on the V13 presentation and interaction baseline. The market-data adapter is Gate USDT perpetual futures.
+V14 uses the V13 system template. The only product-level differences are the Gate market-data adapter and Gate-native candle periods.
 
 - Instruments: BTC, HYPE, XAU, CL, SKHYNIX, MU, OPENAI, MSFT, GOOGL, SPCX, NVDA.
-- Native Gate candle periods: 15m, 30m, 1H, 4H, 8H.
-- UI baseline: V13 K-line view, EMA overlay, drawing tools, logo, rolling cards and timeframe wheel.
-- Market pipeline: Gate REST history/latest + Gate WebSocket candles/tickers + IndexedDB cache + backfill and maintenance recovery.
+- Native periods: 15m, 30m, 1H, 4H, 8H.
+- Presentation and interaction: V13 K-line/EMA view, drawing tools, logo, rolling cards, page lifecycle, symbol rotation and timeframe transitions.
+- Market adapter: Gate USDT perpetual futures REST + WebSocket.
+- Data lifecycle: cache-first rendering, IndexedDB persistence, independent background history repair, real-time candle ingestion, and non-blocking EMA preparation.
 
 Run validation with `npm test`.
