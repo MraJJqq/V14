@@ -182,7 +182,7 @@ test("interrupted routine revalidation preserves an existing verified history st
 
 
 
-test("targeted internal-gap repair preserves a valid history-boundary proof without a full-history audit",async()=>{
+test("resume detects and repairs a completed-cache gap outside the offline window without a full-history audit",async()=>{
  const contract="SIM_TARGETED_GAP_USDT",key="gate-usdt:"+contract+":1H",now=Date.now(),latest=expectedLatestCandleTimestamp("1H",now),oldest=latest-11*hour,missing=latest-5*hour;
  const rows=Array.from({length:12},(_,index)=>oldest+index*hour).filter(timestamp=>timestamp!==missing).map(timestamp=>candle(timestamp));
  const proof={version:2,seriesKey:key,timeframe:"1H",oldestTimestamp:oldest,method:"gate-api-empty-multi-window-confirmed",firstVerifiedAt:now-60000,verifiedAt:now,confirmationRounds:2,probeWindows:[{from:oldest-100*hour,to:oldest-1},{from:oldest-200*hour,to:oldest-100*hour-1}],emptyWindows:2};
@@ -193,21 +193,26 @@ test("targeted internal-gap repair preserves a valid history-boundary proof with
  const back=await openBackfillDB(),taskTx=back.transaction(["tasks","staging","locks"],"readwrite");
  taskTx.objectStore("tasks").put({id:key,key,symbol:"SIM_TARGETED_GAP",contract,timeframe:"1H",status:"completed",attempt:0,result:{boundaryReached:true}});
  taskTx.objectStore("locks").clear();await new Promise((resolve,reject)=>{taskTx.oncomplete=resolve;taskTx.onerror=taskTx.onabort=()=>reject(taskTx.error)});back.close();
- const oldFetch=globalThis.fetch;let boundaryAuditRequests=0,targetedRequests=0;
+ const oldFetch=globalThis.fetch;let boundaryAuditRequests=0,targetedRequests=0,latestRequests=0;
+ localStorage.setItem("vegas-v14-backfill-lifecycle-v2",JSON.stringify({backgroundAt:now-60000}));
  globalThis.fetch=async input=>{
   const url=new URL(String(input)),from=Number(url.searchParams.get("from")),to=Number(url.searchParams.get("to"));
   if(Number.isFinite(from)&&Number.isFinite(to)){
    if(from<=oldest&&to>=latest){boundaryAuditRequests++;return response(rows.map(row=>row))}
    if(to<oldest){boundaryAuditRequests++;return response([])}
    if(from===missing&&to===missing){targetedRequests++;return response([candle(missing)])}
+  }else{
+   latestRequests++;
+   return response(rows.slice(-3));
   }
   return response([]);
  };
  const system=createV10BackfillSystem({instruments:[{symbol:"SIM_TARGETED_GAP",gateContract:contract}],isHidden:()=>false,verifySeries:async()=>({emaUpdated:true,emaVerified:true}),onSeriesUpdated:async()=>({emaUpdated:true,emaVerified:true})});
  try{
-  const result=await system.requestRepair("integrity-mismatch",key);
+  const result=await system.start("open",key);
   assert.equal(result.failed,0,JSON.stringify(result));
   assert.equal(targetedRequests,1,"only the missing candle range should be requested");
+  assert.equal(latestRequests,1,"resume must refresh Gate latest candles even when local coverage metadata says current");
   assert.equal(boundaryAuditRequests,0,"an intact oldest-boundary proof must prevent a full historical source audit");
   const meta=await readOne("seriesMeta",key);
   assert.equal(meta.historyBoundaryReached,true);
