@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static integrity checks for the standalone VEGAS V10 Pages site."""
+"""Static integrity checks for the standalone VEGAS V14 Pages site."""
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit, unquote
@@ -100,7 +100,7 @@ for old_name in ("universe-v4.js", "page-lifecycle-v4.js",
 
 runtime = (ROOT / "modules/v10-runtime.js").read_text(encoding="utf-8")
 if "universe-v10.js" not in runtime or "page-lifecycle-v10.js" not in runtime:
-    fail("runtime is not wired exclusively to the V10 shared infrastructure")
+    fail("runtime is not wired exclusively to the V14 shared infrastructure")
 if "createV10KlineView" not in runtime:
     fail("runtime is not wired to the V10 K-line view")
 if "selectSymbol(sessionQueue[logoIndex].symbol)" not in runtime:
@@ -114,7 +114,7 @@ if any(token in controller for token in legacy_queue_tokens):
 if "buildPatrolPlan" not in controller or "ordered.flatMap(item=>periods.map(tf=>" not in controller:
     fail("full-universe latest-series planning is missing")
 if "instruments:GATE_INSTRUMENTS" not in runtime:
-    fail("K-line maintenance must receive the authoritative V10 instrument universe")
+    fail("K-line maintenance must receive the authoritative V14 instrument universe")
 if any(token in controller for token in ("createLocalInventory", "refreshAll", "latest-patrol", "latestPatrolOffset")):
     fail("a competing all-series latest REST patrol remains in the K-line controller")
 if "async function ingestRealtime(nextContract,tf,rawRows)" not in controller:
@@ -167,10 +167,18 @@ persisted_read = flush.find("const emaResult=await updateEmaCache(key,p.rows),sn
 ema_verify = flush.find("readEmaSeries(key,snapshot.candles,db)")
 if min(flush_start, flush_end, realtime_write, persisted_read, ema_verify) < 0 or not (realtime_write < persisted_read < ema_verify):
     fail("realtime K-line writes must persist first, then update and verify EMA from the persisted cache")
-daily_refresh = controller.find("async function refreshNativeDaily(nextContract)")
-daily_fetch = controller.find("async function fetchNativeDaily(c)")
-if min(daily_refresh, daily_fetch) < 0 or "&timezone=utc8" not in controller[daily_fetch:daily_refresh]:
-    fail("native daily REST refresh must be isolated to the D WebSocket trigger and use UTC+8")
+backfill_source = (ROOT / "kline/backfill/v10-backfill-system.js").read_text(encoding="utf-8")
+history_proof_source = (ROOT / "kline/history-boundary-proof.js").read_text(encoding="utf-8")
+inactive_period_tokens = ("2H", "twoHour", "refreshNativeDaily", "fetchNativeDaily", 'timeframe==="D"', 'timeframe==="2H"', 'interval=1d')
+for label, source in (("controller", controller), ("backfill", backfill_source), ("history proof", history_proof_source), ("runtime", runtime)):
+    if any(token in source for token in inactive_period_tokens):
+        fail(f"{label} retains a removed 2H or daily timeframe path")
+if 'const TIMEFRAMES=Object.freeze(["15m","30m","1H","4H","8H"])' not in controller:
+    fail("K-line controller must expose only the five active Gate timeframes")
+if 'const TF=Object.freeze(["15m","30m","1H","4H","8H"])' not in backfill_source:
+    fail("historical backfill must expose only the five active Gate timeframes")
+if 'const STEP = Object.freeze({ "15m":900, "30m":1800, "1H":3600, "4H":14400, "8H":28800 });' not in history_proof_source:
+    fail("history-boundary proof validation must support exactly the five active Gate periods")
 if "async function updateLatest(" in controller or "async function repairGaps(" in controller:
     fail("a competing controller-side latest REST or gap-repair engine remains")
 if 'putMemory(key,volatile||{},rows,done,status,error)' not in controller or "memoryCacheIncomplete.add(key)" not in controller or 'mode:"memory-fallback"' not in controller:
@@ -201,33 +209,33 @@ if 'DB_NAME="vegas-v14-market-cache"' not in controller:
 
 controller = (ROOT / "kline/gate-kline-controller.js").read_text(encoding="utf-8")
 if 'DB_VERSION=3' not in controller or 'META_STORE="seriesMeta"' not in controller or 'EMA_STORE="emaRows"' not in controller:
-    fail("V10 persistent EMA cache schema version 3 is missing")
+    fail("V14 persistent EMA cache schema version 3 is missing")
 if "ensureEmaSeries" not in controller or "updateLatestEma" not in controller:
     fail("V10 full-history and incremental EMA cache handling is missing")
 ema_overlay_source = (ROOT / "kline/v10-vegas-ema.js").read_text(encoding="utf-8")
 if "preserveExisting&&candles.length" not in ema_overlay_source or "const oldPositions=new Map(candles.map((row,index)=>[row.t,index]))" not in ema_overlay_source:
     fail("same-series EMA values must remain visible by timestamp while background revalidation runs")
 if "memoryCacheIncomplete" not in controller or "while(memoryCache.size>8)" not in controller or "const data=merge(previous.candles,rows)" not in controller:
-    fail("V10 volatile fallback must preserve each retained series in full and mark evicted series incomplete")
+    fail("V14 volatile fallback must preserve each retained series in full and mark evicted series incomplete")
 if "truncated:" in controller or "cache-memory-limit" in controller:
     fail("V10 volatile fallback still truncates candle history")
 if 'createIndex("series","series"' not in controller or not ('rowsStore.put({id:key+"|"+c.t,series:key,...c})' in controller or 'rowsStore.put({id,series:key,...row})' in controller) or 'const id=key+"|"+row.t' not in controller:
-    fail("V10 per-candle IndexedDB storage is missing")
+    fail("V14 per-candle IndexedDB storage is missing")
 if "navigator.storage?.estimate" in controller or "cache-storage-pressure" in controller:
     fail("obsolete one-shot browser storage pressure check remains in the K-line runtime")
 if "memoryCacheIncomplete" not in controller:
-    fail("V10 fallback cache eviction can incorrectly mark partial history complete")
+    fail("V14 fallback cache eviction can incorrectly mark partial history complete")
 if "discardedLegacyArray" not in controller:
     fail("V10 legacy cache migration may retain a duplicate full candle array in metadata")
 
 
 # Static CSS/JS entry resources use explicit per-system cache tokens.
-STATIC_ASSET_VERSION = "v14-20261219-01"
+STATIC_ASSET_VERSION = "v14-20261219-02"
 KLINE_SYNC_VERSION = "v10-local-kline-20261207-01"
 VIEW_SYNC_VERSION = "v10-ema-stale-while-revalidate-20261210-1"
 CONTROLLER_SYNC_VERSION = "v10-ema-synchronized-render-20261210-1"
-APP_UPDATE_VERSION = "v14-20261219-01"
-CARDS_PAUSED_VERSION = "v14-20261219-01"
+APP_UPDATE_VERSION = "v14-20261219-02"
+CARDS_PAUSED_VERSION = "v14-20261219-02"
 static_versions = set()
 static_version_sources = {}
 for page in html_files:
@@ -278,23 +286,8 @@ if "userRotationPaused" not in runtime_source:
 
 controller = (ROOT / "kline/gate-kline-controller.js").read_text(encoding="utf-8")
 backfill = (ROOT / "kline/backfill/v10-backfill-system.js").read_text(encoding="utf-8")
-if "start+7200<=currentHour" not in controller or "items.length===2" not in controller:
-    fail("historical 2H buckets must require both aligned 1H candles")
-if "twoHourRangeWindows" not in controller or "twoHourRangeWindows(from,to)" not in backfill:
-    fail("2H historical gap repair must use paired, aligned hourly request windows")
-kline_tests = (ROOT / "tests/kline-controller.test.mjs").read_text(encoding="utf-8")
-if '2H historical gap windows include the second 1H candle' not in kline_tests:
-    fail("2H historical gap paging boundary test is missing")
-if "items.length===1&&isCurrent&&first.t===currentHour" in controller:
-    fail("an incomplete active 1H pair must not be emitted as a 2H candle")
-if "an incomplete active hourly pair must not produce a 2H candle" not in kline_tests:
-    fail("strict 2H active-pair rejection test is missing")
-if 'if(!boundary&&canWork())' not in backfill or 'const probe2To=probeFrom-1' not in backfill or 'gate-api-empty-multi-window-confirmed' not in backfill:
-    fail("historical boundary must be confirmed by probing multiple complete earlier ranges")
-if "Number.isFinite(v)" not in controller or "v:first.v+second.v" not in controller:
-    fail("Gate volume must be retained and aggregated into 2H candles")
-if "ohlcvMismatches" not in controller or "sameOHLCV(found,row)" not in backfill or "volumeVerification:hourly.length===0||checked===0?" not in controller:
-    fail("2H source verification must compare persisted OHLCV and reject empty source checks")
+if "function aggregate2H" in controller or "aggregateComplete2H" in backfill or "twoHourRangeWindows" in controller or "twoHourRangeWindows" in backfill:
+    fail("removed 2H aggregation and paired-hour backfill code must not remain")
 if "history-page-saved" not in backfill or "const queue=selectedPlan.map" not in backfill or "queue.push(task)" not in backfill or "async function worker(){" not in backfill or "while(canWork())" not in backfill:
     fail("independent historical pagination must requeue unfinished series fairly")
 if "independent recalculation mismatch" not in controller or "const recalculatedEma=calculateEmaRows(rows,task.timeframe)" not in controller or "closedIndex=isClosedCandle(rows[i],task.timeframe)?i:i-1" not in controller:
@@ -335,8 +328,8 @@ if "function cancelInteractionPointers()" not in drawing or 'orientationchange",
     fail("drawing pointer lifecycle is not cancelled on viewport rotation")
 if "z-index:2500!important" not in full_screen_source or ".pd-btn{--b:clamp(44px," not in full_screen_source:
     fail("drawing toolbar layer or original button geometry is missing")
-if "function aggregate2H" not in controller or "aggregateComplete2H" not in backfill or 'const INTERVAL=Object.freeze({"1H":"1h","2H":"1h"' not in backfill:
-    fail("2H aggregation from Gate 1H candles is missing")
+if "function aggregate2H" in controller or "aggregateComplete2H" in backfill:
+    fail("V14 must not contain legacy 2H aggregation code")
 
 # Card quote/order APIs are intentionally single-path; reject removed compatibility shims.
 card_source = (ROOT / "cards/rolling-cards.js").read_text(encoding="utf-8")
@@ -367,8 +360,8 @@ if (ROOT / "tools/refresh_market_data.py").exists() or (ROOT / "tests/test_refre
 
 # Report every check only after all validation rules have run.
 if errors:
-    print("V10 validation FAILED:")
+    print("V14 validation FAILED:")
     for error in errors:
         print(" -", error)
     sys.exit(1)
-print(f"V10 validation passed: {len(html_files)} HTML files; local references, inline scripts, CSS, imports, namespaces and dependencies checked.")
+print(f"V14 validation passed: {len(html_files)} HTML files; local references, inline scripts, CSS, imports, namespaces and dependencies checked.")
