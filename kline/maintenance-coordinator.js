@@ -27,7 +27,7 @@ export function createKlineMaintenanceCoordinator({controller,backfill,isHidden=
   async function executeCycle(reason,resuming=false,epoch=lifecycleEpoch,targetKey=null) {
     if(!canRun()||epoch!==lifecycleEpoch)return {skipped:true,reason:"not-active"};
 
-    const backfillDue=resuming||reason==="open"||reason==="integrity-mismatch"||reason==="manual-refresh";
+    const backfillDue=resuming||reason==="open"||reason==="integrity-mismatch"||reason==="manual-refresh"||reason==="reconnect";
     if(!backfillDue)return {skipped:true,reason:"no-backfill-trigger"};
 
     const result=await Promise.resolve().then(()=>
