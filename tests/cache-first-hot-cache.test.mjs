@@ -107,3 +107,13 @@ test("realtime persistence keeps the active series snapshot and safely gates sam
  assert.match(source,/sameCandleRealtimeWrite=realtimeWrite&&p\.rows\.length===1&&!!writeInfo&&writeInfo\.previousNewestTimestamp!==null/);
  assert.match(source,/else if\(key===keyOf\(contract,timeframe\)&&loadedKey===key\)\{updatedRows=merge\(candles,rows\);setHotSeries\(key,\{\.\.\.previousMeta/);
 });
+
+
+test("a failed or deferred EMA rollover cannot be mistaken for a same-candle no-op on retry",async()=>{
+ const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
+ const flush=source.match(/async function flushPendingWrites\(\)[\s\S]*?\n async function request/);
+ assert.ok(flush);
+ assert.match(flush[0],/sameCandleRealtimeWrite=realtimeWrite&&p\.rows\.length===1&&!!writeInfo&&!emaNeedsRepair\.has\(key\)/);
+ assert.match(flush[0],/if\(!sameCandleRealtimeWrite\)\{if\(emaResult\.updated===true&&!emaResult\.deferred\)emaNeedsRepair\.delete\(key\);else emaNeedsRepair\.add\(key\)\}/);
+ assert.match(flush[0],/failedKeys\.push\(key\);emaNeedsRepair\.add\(key\)/);
+});
