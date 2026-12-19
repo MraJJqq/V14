@@ -47,7 +47,7 @@ channel?.addEventListener("message", event => {
 });
 
 const makeId = () => globalThis.crypto?.randomUUID?.()
-  || ("v9-gate-" + Date.now() + "-" + Math.random().toString(36).slice(2));
+  || ("v14-gate-" + Date.now() + "-" + Math.random().toString(36).slice(2));
 
 function abortError(signal) {
   const error = new Error(String(signal?.reason || "Gate request aborted"));
@@ -63,7 +63,7 @@ function abortError(signal) {
 export async function withCrossTabRequestCache(key, work, signal, recoveryAttempt = 0) {
   if (signal?.aborted) throw abortError(signal);
   const requestKey = String(key);
-  const lockName = "vegas-v9-gate-request-" + requestKey;
+  const lockName = "vegas-v14-gate-request-" + requestKey;
 
   if (!channel) {
     return withKlineNamedLock(lockName, () => work(signal), { signal });

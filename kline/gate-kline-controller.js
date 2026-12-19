@@ -92,7 +92,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   if(!Array.isArray(result.rows))throw new Error("Gate API payload invalid");
   return result.rows;
  }
- async function retry(fn,attempts=4){let error;for(let i=0;i<attempts;i++){try{return await fn();}catch(e){error=e;if(i===attempts-1)break;await delay(Math.min(8000,500*2**i));}}throw error;}
+ async function retry(fn,attempts=1){let error;for(let i=0;i<attempts;i++){try{return await fn();}catch(e){error=e;if(i===attempts-1)break;await delay(Math.min(8000,500*2**i));}}throw error;}
  async function syncServerTime(){lastServerSyncAttemptAt=Date.now();const before=Date.now(),response=await fetch(API+"/api/v4/spot/time",{cache:"no-store"});if(!response.ok)throw new Error("Gate server time HTTP "+response.status);const json=await response.json(),raw=Number(json.server_time),time=raw>1e12?raw:raw*1000,after=Date.now();if(!Number.isFinite(time))throw new Error("Gate server time invalid");serverOffset=time-(before+after)/2;lastServerSyncAt=after;return serverOffset;}
  async function refreshServerTimeIfStale(){const now=Date.now();if(now-lastServerSyncAt>30*60*1000&&now-lastServerSyncAttemptAt>5*60*1000)await retry(syncServerTime);}
  async function readSeries(key){
@@ -200,8 +200,8 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   return (await request("/api/v4/futures/usdt/candlesticks",{contract,interval:WS_INTERVALS[tf],from,to})).map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);
  }
  async function probeHistoryBoundary(contract,tf,key,oldest,meta){
-  const step=TF[tf],span=100*step,firstFrom=Math.max(0,oldest-span),firstTo=oldest-step;
-  const secondTo=firstFrom-step,secondFrom=Math.max(0,secondTo-span+step);
+  const step=TF[tf],span=100*step,firstFrom=Math.max(0,oldest-span),firstTo=oldest-1;
+  const secondTo=firstFrom-1,secondFrom=Math.max(0,secondTo-span+1);
   const first=firstTo>=firstFrom?await retry(()=>fetchHistory(contract,tf,firstFrom*1000,firstTo*1000)):[];
   const second=secondTo>=secondFrom?await retry(()=>fetchHistory(contract,tf,secondFrom*1000,secondTo*1000)):[];
   const recovered=merge(first,second);
@@ -219,7 +219,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
    let rows=await readSeries(key),meta=await readMeta(key);
    const latest=await retry(()=>fetchLatest(contractOf(instrument),tf));
    rows=merge(rows,latest);if(latest.length){await writeRows(key,latest,"rest-latest",requestStartedAt);rows=await readSeries(key);lastBySeries.set(key,rows.at(-1)?.t??0);}
-   if(current.symbol===instrument.symbol&&current.contract===contractOf(instrument)&&current.timeframe===tf){const liveMeta=await readMeta(key),liveCheck=integrity(rows,tf,Date.now()+serverOffset);await applyView(rows,liveMeta,Boolean(liveMeta?.historyBoundaryReached&&liveCheck.ok),requestSelectionToken,instrument.symbol,contractOf(instrument),tf);}
+   if(current.symbol===instrument.symbol&&current.contract===contractOf(instrument)&&current.timeframe===tf){const liveMeta=await readMeta(key),liveCheck=integrity(rows,tf,Date.now()+serverOffset);await applyView(rows,liveMeta,Boolean(liveMeta?.historyBoundaryReached&&liveCheck.ok&&isValidHistoryBoundaryProof(liveMeta.historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:rows[0]?.t??null,status:liveMeta.historyBoundaryStatus})),requestSelectionToken,instrument.symbol,contractOf(instrument),tf);}
    let pageCount=0,historyBoundaryProof=meta?.historyBoundaryProof||null,historyBoundaryStatus=meta?.historyBoundaryStatus||null,boundaryCandidate=meta?.historyBoundaryCandidate||null,boundaryPending=false;
    let historyBoundaryReached=meta?.historyBoundaryReached===true&&isValidHistoryBoundaryProof(historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:rows[0]?.t??null,status:historyBoundaryStatus})&&!forceHistory;
    if(forceHistory){historyBoundaryProof=null;historyBoundaryStatus=null;boundaryCandidate=null;}
@@ -230,18 +230,13 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
      pageCount++;diagnostics.historyPages++;
      if(!page.length){
       const probe=await probeHistoryBoundary(contractOf(instrument),tf,key,cursor,meta);
-      if(probe.rows?.length){rows=merge(rows,probe.rows);cursor=rows[0].t;meta={...meta,historyBoundaryCandidate:null};continue;}
+      if(probe.rows?.length){rows=merge(rows,probe.rows);cursor=rows[0].t;boundaryCandidate=null;meta={...meta,historyBoundaryCandidate:null};continue;}
       if(probe.proof){historyBoundaryReached=true;historyBoundaryProof=probe.proof;historyBoundaryStatus=probe.status;boundaryCandidate=null;break;}
       boundaryCandidate=probe.candidate;boundaryPending=true;break;
      }
      const older=page.filter(row=>row.t<cursor);
      if(!older.length){throw new Error("Gate 历史分页游标没有向前推进");}
      rows=merge(rows,older);cursor=older[0].t;
-     if(start===0){
-      historyBoundaryReached=true;historyBoundaryStatus="epoch-floor-reached";
-      historyBoundaryProof={version:1,seriesKey:key,timeframe:tf,oldestTimestamp:rows[0].t,method:historyBoundaryStatus,verifiedAt:Date.now(),probeWindows:[],emptyWindows:0};
-      boundaryCandidate=null;break;
-     }
      if(page.length<PAGE&&page[0].t*1000>start+TF[tf]*1000){
       const probe=await probeHistoryBoundary(contractOf(instrument),tf,key,cursor,meta);
       if(probe.rows?.length){rows=merge(rows,probe.rows);cursor=rows[0].t;meta={...meta,historyBoundaryCandidate:null};continue;}
