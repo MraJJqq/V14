@@ -474,7 +474,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
  let dbp=null,dbRetryAt=0,cacheRetryTimer=0;
  const memoryCache=new Map(),memoryCacheIncomplete=new Set(),cacheMaintenancePending=new Set(),bySymbol=new Map(instruments.map(x=>[x.symbol,x]));
  const realtimeGapAlerts=new Set();let resyncPromise=null;
- let lastServerSyncAt=0,lastServerSyncAttemptAt=0,serverTimeInitPromise=null;
+ let lastServerSyncAt=0,lastServerSyncAttemptAt=0,serverTimeInitPromise=null,serverTimeRefreshPromise=null;
  async function syncServerTime(){
   lastServerSyncAttemptAt=Date.now();
   const before=Date.now(),abortController=new AbortController(),timer=setTimeout(()=>abortController.abort("gate-timeout"),5000);
@@ -502,10 +502,16 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
   return serverTimeInitPromise;
  }
  async function refreshServerTimeIfStale(){
+  if(serverTimeRefreshPromise)return serverTimeRefreshPromise;
   const now=Date.now();
   if(now-lastServerSyncAt<=30*60*1000||now-lastServerSyncAttemptAt<=5*60*1000)return false;
-  try{const offsetMs=await syncServerTime();onState({status:"server-time-refreshed",offsetMs});return true}
-  catch(error){onState({status:"server-time-refresh-failed",error:String(error?.message||error)});return false}
+  const run=(async()=>{
+   try{const offsetMs=await syncServerTime();onState({status:"server-time-refreshed",offsetMs});return true}
+   catch(error){onState({status:"server-time-refresh-failed",error:String(error?.message||error)});return false}
+  })();
+  serverTimeRefreshPromise=run.finally(()=>{if(serverTimeRefreshPromise===wrapped)serverTimeRefreshPromise=null});
+  const wrapped=serverTimeRefreshPromise;
+  return wrapped;
  }
  const hotSeriesCache=new Map(),HOT_SERIES_LIMIT=8;
  function getHotSeries(key){const value=hotSeriesCache.get(key);if(!value)return null;hotSeriesCache.delete(key);hotSeriesCache.set(key,value);return value}
@@ -1147,5 +1153,5 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
    series
   };
  }
- return Object.freeze({initialize,select,ingestRealtime,reconcileBackfillUpdate,resyncLatest,resume,suspend,destroy,exportDiagnostics,get state(){const key=keyOf(contract,timeframe);return Object.freeze({symbol,contract,timeframe,count:candles.length,oldestTimestamp:candles[0]?.t??null,newestTimestamp:candles.at(-1)?.t??null,dataReady:loadedKey===key,historyComplete:complete,serverOffsetMs:GATE_SERVER_OFFSET})}});
+ return Object.freeze({initialize,refreshServerTimeIfStale,select,ingestRealtime,reconcileBackfillUpdate,resyncLatest,resume,suspend,destroy,exportDiagnostics,get state(){const key=keyOf(contract,timeframe);return Object.freeze({symbol,contract,timeframe,count:candles.length,oldestTimestamp:candles[0]?.t??null,newestTimestamp:candles.at(-1)?.t??null,dataReady:loadedKey===key,historyComplete:complete,serverOffsetMs:GATE_SERVER_OFFSET})}});
 }
