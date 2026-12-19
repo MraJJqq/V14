@@ -693,6 +693,16 @@ test("maintenance resumes live K-line independently of a pending backfill cycle"
  coordinator.destroy();
 });
  
+test("V14 resumes WebSocket subscriptions before asynchronous history maintenance",async()=>{
+ const runtime=await readFile(new URL("../modules/v14-runtime.js",import.meta.url),"utf8");
+ const start=runtime.indexOf("async function resumeRuntime()");
+ const end=runtime.indexOf("\nfunction teardown()",start);
+ assert.ok(start>=0&&end>start,"V14 resume lifecycle must exist");
+ const resume=runtime.slice(start,end);
+ assert.ok(resume.indexOf("subscriptionManager?.resume()")<resume.indexOf("maintenance?.resume()"),"live subscriptions must resume before background backfill");
+ assert.doesNotMatch(resume,/await maintenance\?\.resume\(\)/,"resubscription must not wait for the full backfill cycle");
+});
+
 test("maintenance forwards websocket reconnect into a targeted backfill repair",async()=>{
  const calls=[];
  const controller={resume:async()=>true,suspend(){},destroy(){}};
