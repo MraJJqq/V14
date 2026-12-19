@@ -884,7 +884,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
     if(realtimeWrite&&["15m","30m","1H","4H","8H"].includes(seriesTimeframe)){
      if(recentGaps.length){if(!realtimeGapAlerts.has(key)){realtimeGapAlerts.add(key);onState({status:"cache-integrity-mismatch",key,timeframe:seriesTimeframe,gapCount:recentGaps.length,gaps:recentGaps.slice(0,5),source:"realtime-continuity-check"});}}else realtimeGapAlerts.delete(key);
     }
-    onState({status:"realtime-write-verified",key,candleCount:snapshot.candles.length,
+    onState({status:"realtime-write-verified",key,candleCount:snapshot?.candles?.length??null,
      emaVerified:emaResult.updated,emaDeferred:emaResult.deferred,renderedFromIndexedDB:true});
    }catch(error){
     const message=String(error?.message||error);
