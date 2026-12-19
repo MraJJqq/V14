@@ -83,8 +83,11 @@ test("same-candle WebSocket writes skip EMA persistence and reuse the cached clo
  const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
  const flush=source.match(/async function flushPendingWrites\(\)[\s\S]*?\n async function request/);
  assert.ok(flush,"realtime persistence flush must exist");
- assert.match(flush[0],/sameCandleRealtimeWrite\?\{status:"unchanged",updated:false,deferred:false,snapshot:await read\(key\)\}:await updateEmaCache\(key,p\.rows\)/,
+ assert.match(flush[0],/sameCandleRealtimeWrite\?\{status:"unchanged",updated:false,deferred:false,snapshot:activeWrite\?await read\(key\):null\}:await updateEmaCache\(key,p\.rows\)/,
   "EMA cache writes are skipped when the incoming push updates the same still-current candle timestamp");
+
+ assert.match(flush[0],/const snapshot=emaResult\.snapshot\|\|\(activeWrite\?await read\(key\):null\)/,
+  "background same-candle pushes must not open another snapshot read");
  assert.match(flush[0],/sameCandleRealtimeWrite\|\|sameEmaSourceRows\(previousCandles,candles,timeframe\)/,
   "same-candle repaint preserves the current EMA without scanning its full source again");
  assert.match(source,/const realtimeLatestOnly=\/websocket\|realtime\/i\.test\(String\(status\|\|""\)\)&&incomingRows\.length===1/);
