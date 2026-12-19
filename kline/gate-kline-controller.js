@@ -12,26 +12,13 @@ function emaRecordSignature(record){
  return (a>>>0).toString(36)+":"+(b>>>0).toString(36);
 }
 function hasCurrentEmaPeriods(meta){return Array.isArray(meta?.periods)&&meta.periods.length===EMA_PERIODS.length&&EMA_PERIODS.every((period,index)=>meta.periods[index]===period)}
-const TIMEFRAMES=Object.freeze(["1H","2H","4H","8H","D","15m","30m"]);
+const TIMEFRAMES=Object.freeze(["15m","30m","1H","4H","8H"]);
 const ACTIVE_TIMEFRAMES=Object.freeze(["15m","30m","1H","4H","8H"]);
-const MS=Object.freeze({"15m":900000,"30m":1800000,"1H":3600000,"2H":7200000,"4H":14400000,"8H":28800000,"D":86400000});
+const MS=Object.freeze({"15m":900000,"30m":1800000,"1H":3600000,"4H":14400000,"8H":28800000});
 export const GATE_REQUEST_TIMEOUT_MS=15000;
 const PAGE=2000,API="https://api.gateio.ws/api/v4/futures/usdt";
 const sourceTimestamp=()=>{const wall=Date.now(),perf=globalThis.performance,high=Number(perf?.timeOrigin)+Number(perf?.now?.());return Number.isFinite(high)&&Math.abs(high-wall)<1000?high:wall+(Number(perf?.now?.())||0)/1e6};
-export function twoHourRangeWindows(from,to,pageSize=PAGE){
- const step=3600,bucket=7200,limit=Math.min(PAGE,Math.floor(Number(pageSize)/2)*2);
- if(!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||from<0||to<from||from%bucket!==0)throw new TypeError("Invalid 2H history range");
- if(!Number.isFinite(limit)||limit<2)throw new TypeError("2H history page size must allow a complete hourly pair");
- const end=Math.floor(to/bucket)*bucket+step,windows=[];
- for(let cursor=from;cursor<=end;){
-  const windowEnd=Math.min(end,cursor+(limit-1)*step);
-  windows.push({from:cursor,to:windowEnd});
-  cursor=windowEnd+step;
- }
- return windows;
-}
-// UTC+8 midnight is 16:00 UTC; align daily candle timestamps to that epoch offset.
-const timeframeOffsetSeconds=tf=>tf==="D"?16*3600:0;
+const timeframeOffsetSeconds=()=>0;
 export function isValidCandle(row,tf){
  const step=MS[tf]/1000,offset=timeframeOffsetSeconds(tf);
  if(!step||!row||!Number.isSafeInteger(row.t)||row.t<=0||(row.t-offset)%step!==0)return false;
@@ -86,7 +73,6 @@ export function areCandleSeriesEqual(actualRows,expectedRows,tf){
  });
 }
 export function historyRetryDelay(attempt){return Math.min(300000,30000*2**Math.min(Math.max(0,Number(attempt)||0),4));}
-export function isTwoHourSourceCheckVerified(check){return !!check&&check.hourlyHistoryComplete===true&&Number(check.hourlySourceRows)>0&&Number(check.checkedRows)>0&&check.missingOrExtraPairs===0&&check.ohlcvMismatches===0&&check.volumeVerification==="verified";}
 const keyOf=(contract,tf)=>"gate-usdt:"+contract+":"+tf;
 export function buildPatrolPlan(instruments=[],activeSymbol="",activeTimeframe="4H"){
  const active=instruments.find(item=>item.symbol===activeSymbol);
@@ -196,34 +182,6 @@ export function getEmaReadiness(snapshot,rows,tf,now=Date.now()){
  return isEmaHistoryReady(snapshot,tf)?"verified":"provisional";
 }
 export function mergePendingWriteRows(previous,next){return {rows:merge(previous?.rows,next.rows),done:previous?previous.done===true&&next.done===true:next.done===true,status:next.status||previous?.status||"ok",error:next.error??previous?.error??null}};
-export function aggregate2H(rows,now=Date.now()){
- const groups=new Map();
- for(const candle of normalize(rows,"1H")){
-  const start=Math.floor(candle.t/7200)*7200;
-  if(!groups.has(start))groups.set(start,[]);
-  groups.get(start).push(candle);
- }
- const currentHour=Math.floor(now/3600000)*3600,out=[];
- for(const [start,items] of groups){
-  items.sort((a,b)=>a.t-b.t);
-  const first=items[0],second=items[1];
-  if(items.length===2&&first.t===start&&second.t===start+3600&&start+7200<=currentHour){
-   const wsReceivedAt=Math.max(Number(first._wsReceivedAt)||0,Number(second._wsReceivedAt)||0),restRequestedAt=Math.max(Number(first._restRequestedAt)||0,Number(second._restRequestedAt)||0);out.push({t:start,o:first.o,h:Math.max(first.h,second.h),l:Math.min(first.l,second.l),c:second.c,v:first.v+second.v,...(wsReceivedAt?{_wsReceivedAt:wsReceivedAt}:{}),...(restRequestedAt?{_restRequestedAt:restRequestedAt}:{})});
-  }
- }
- return out;
-}
-export function aggregate2HLive(rows,now=Date.now()){
- const currentHour=Math.floor(now/3600000)*3600,start=Math.floor(currentHour/7200)*7200;
- const items=normalize(rows,"1H").filter(row=>row.t>=start&&row.t<=currentHour&&row.t<start+7200);
- // A provisional 2H candle must begin with the even-hour 1H candle.
- // Never relabel an odd-hour candle as the 2H opening candle.
- if(!items.length||items[0].t!==start)return [];
- // Once the odd UTC+8 hour has begun, do not expose a stale first-hour-only aggregate.
- if(currentHour>=start+3600&&(items.length<2||items[1].t!==start+3600))return [];
- if(items.length>1&&items[1].t!==start+3600)return [];
- const wsReceivedAt=Math.max(...items.map(row=>Number(row._wsReceivedAt)||0)),restRequestedAt=Math.max(...items.map(row=>Number(row._restRequestedAt)||0));return [{t:start,o:items[0].o,h:Math.max(...items.map(row=>row.h)),l:Math.min(...items.map(row=>row.l)),c:items[items.length-1].c,v:items.reduce((sum,row)=>sum+row.v,0),...(wsReceivedAt?{_wsReceivedAt:wsReceivedAt}:{}),...(restRequestedAt?{_restRequestedAt:restRequestedAt}:{})}];
-}
 function openDB(){return new Promise((resolve,reject)=>{if(!("indexedDB"in window))return reject(new Error("IndexedDB unavailable; durable K-line cache cannot start"));const q=indexedDB.open(DB_NAME,DB_VERSION);q.onupgradeneeded=()=>{const db=q.result;if(!db.objectStoreNames.contains(STORE)){const rows=db.createObjectStore(STORE,{keyPath:"id"});rows.createIndex("series","series",{unique:false})}if(!db.objectStoreNames.contains(META_STORE))db.createObjectStore(META_STORE,{keyPath:"id"});if(!db.objectStoreNames.contains(EMA_STORE)){const ema=db.createObjectStore(EMA_STORE,{keyPath:"id"});ema.createIndex("series","series",{unique:false})}if(!db.objectStoreNames.contains(LEGACY_STORE))db.createObjectStore(LEGACY_STORE,{keyPath:"id"})};q.onsuccess=()=>{const db=q.result;db.onversionchange=()=>db.close();resolve(db);setTimeout(()=>{try{const tx=db.transaction([META_STORE],"readwrite"),store=tx.objectStore(META_STORE),req=store.openCursor();req.onsuccess=()=>{const cursor=req.result;if(!cursor)return;const id=String(cursor.value?.id??cursor.key??"");if(id.startsWith("repairTask|"))cursor.delete();cursor.continue()}}catch(_){}},0)};q.onerror=()=>reject(q.error||new Error("IndexedDB open failed"));q.onblocked=()=>reject(new Error("IndexedDB upgrade blocked"))})}
 function isClosedCandle(row,tf,now=Date.now()){return !!row&&row.t<=expectedLatestCandleTimestamp(tf,now)}
 export function closedEmaSourceSignature(rows,tf){return emaSourceSignature(rows.filter(row=>isClosedCandle(row,tf)))}
@@ -589,8 +547,8 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
   }
   scheduleEmaRepair();
  }
- let symbol="",contract="",timeframe="4H",candles=[],twoHourHourly=[],complete=false,stopped=false,selection=0,writeTimer=0,loadedKey="";
- const pendingWrites=new Map(),requestControllers=new Set(),dailyRefreshJobs=new Map(),dailyRefreshAt=new Map(),dailyRefreshRetryTimers=new Map(),dailyRefreshRetryAttempts=new Map(),dailyRefreshFailures=new Set(),emaRepairTasks=new Map();
+ let symbol="",contract="",timeframe="4H",candles=[],complete=false,stopped=false,selection=0,writeTimer=0,loadedKey="";
+ const pendingWrites=new Map(),requestControllers=new Set(),emaRepairTasks=new Map();
  const PENDING_WRITE_JOURNAL_KEY="vegas-v14-pending-kline-writes-v1",durablePendingWrites=new Map();
  let pendingJournalWarning=false;
  function persistPendingWriteJournal(){
@@ -784,35 +742,6 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
      candles=merge(snapshot.candles||[]);loadedKey=key;complete=isHistorySnapshotVerified(snapshot,candles,timeframe);
      render(candles,selection,timeframe,emaValues||null,emaResult.deferred);
     }
-    if(timeframe==="2H"&&key.startsWith("gate-usdt:")&&key.endsWith(":1H")&&canWork()){
-     const sourceContract=key.slice(10,-3),hourlyRows=normalize(snapshot.candles,"1H");
-     const closedPairs=aggregate2H(hourlyRows.slice(-8)),twoKey=keyOf(sourceContract,"2H");
-     const twoSnapshot=await read(twoKey),byTime=new Map((twoSnapshot.candles||[]).map(row=>[row.t,row]));
-     const changed=closedPairs.filter(row=>{const old=byTime.get(row.t);return !old||old.o!==row.o||old.h!==row.h||old.l!==row.l||old.c!==row.c||old.v!==row.v});
-     if(changed.length){const twoPersisted=await write(twoKey,changed,twoSnapshot.historyBoundaryReached===true,"websocket-hourly-aggregation");if(twoPersisted!==true)throw new Error("2H K-line persistence is pending; EMA update must wait");}
-     if(contract===sourceContract&&timeframe==="2H")twoHourHourly=merge(twoHourHourly,hourlyRows).slice(-12);
-     if(changed.length||contract===sourceContract&&timeframe==="2H"){
-      let persistedTwo=twoSnapshot,twoEma=null;
-      if(changed.length){
-       const twoResult=await updateEmaCache(twoKey,changed);
-       persistedTwo=twoResult.snapshot||await read(twoKey);
-       if(twoResult.status==="failed")throw new Error("2H EMA persistence failed after global 1H subscription update");
-       twoEma=twoResult.values||null;
-       if(twoResult.updated&&contract===sourceContract&&timeframe==="2H"&&!twoEma){const twoDB=await getDB();twoEma=twoDB?await readEmaSeries(twoKey,persistedTwo.candles,twoDB):null}
-      }else if(contract===sourceContract&&timeframe==="2H"){
-       const twoDB=await getDB();
-       twoEma=twoDB?await readEmaSeries(twoKey,persistedTwo.candles,twoDB):null;
-      }
-      if(contract===sourceContract&&timeframe==="2H"){
-       candles=merge(persistedTwo.candles||[]);loadedKey=twoKey;
-       complete=isHistorySnapshotVerified(persistedTwo,candles,"2H");
-       render(candles,selection,"2H",twoEma||null);
-      }
-     }
-
-     const latestTwoSnapshot=await read(twoKey),twoHourGaps=findRealtimeCandleGaps(latestTwoSnapshot?.candles||[],changed,"2H");
-     if(twoHourGaps.length){if(!realtimeGapAlerts.has(twoKey)){realtimeGapAlerts.add(twoKey);onState({status:"cache-integrity-mismatch",key:twoKey,contract:sourceContract,timeframe:"2H",gapCount:twoHourGaps.length,gaps:twoHourGaps.slice(0,5),source:"realtime-2h-aggregation-history-check"});}}else realtimeGapAlerts.delete(twoKey);
-    }
     const seriesTimeframe=key.slice(key.lastIndexOf(":")+1);
     if(["15m","30m","1H","4H","8H"].includes(seriesTimeframe)&&/websocket|realtime/i.test(String(p.status||""))){
      const recentGaps=findRealtimeCandleGaps(snapshot.candles,p.rows,seriesTimeframe);
@@ -844,56 +773,6 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
    if(body.length&&!rows.length)throw new Error("Gate returned no valid candlesticks");
    return rows;
   }finally{requestControllers.delete(controller)}
- }
- async function fetchNativeDaily(c){
-  const url=API+"/candlesticks?contract="+encodeURIComponent(c)+"&interval=1d&limit=3&timezone=utc8";
-  return request(url,"D","latest",keyOf(c,"D"));
- }
- function isActive(c,tf){return !stopped&&c===contract&&tf===timeframe}
- function retainActiveRows(c,tf,rows){
-  const key=keyOf(c,tf);if(!isActive(c,tf)||loadedKey!==key)return merge(rows);
-  const existing=merge(candles),incoming=merge(rows),byTime=new Map(existing.map(row=>[row.t,row])),latestTime=existing.at(-1)?.t;
-  for(const row of incoming){const prior=byTime.get(row.t);if(!prior||row.t===latestTime&&candleSourceWins(row,prior))byTime.set(row.t,row)}
-  return [...byTime.values()].sort((a,b)=>a.t-b.t);
- }
- function render(rows,token=selection,tf=timeframe,emaValues=null,deferEma=false,preserveViewport=true){if(stopped||token!==selection||tf!==timeframe)return false;void deferEma;const w=frame?.contentWindow;if(!w)return false;const sourceRows=normalize(rows,tf),live=tf==="2H"?aggregate2HLive(twoHourHourly):[],displayRows=normalize(live.length?merge(sourceRows.filter(row=>row.t!==live[0].t),live):sourceRows,tf),emaRows=emaCandlesForRender(sourceRows,displayRows,live.length>0),hasEma=!!emaValues&&typeof emaValues==="object"&&!Array.isArray(emaValues);if(hasEma){w.setCandles?.(displayRows,{preserveViewport});w.setVegasEmaCandles?.(emaRows,emaValues,false)}else{w.setVegasEmaCandles?.([],{ },false);w.setCandles?.(displayRows,{preserveViewport});w.setVegasEmaCandles?.(emaRows,null,false)}w.setHistoryStatus?.(symbol,displayRows.length,complete,complete?"ready":"loading","",tf);return true}
- function current(token=selection){return !stopped&&token===selection}
- function scheduleDailyRefreshRetry(nextContract){
-  const key=keyOf(nextContract,"D");dailyRefreshFailures.add(key);
-  if(!canWork()||dailyRefreshRetryTimers.has(key))return;
-  const attempt=(dailyRefreshRetryAttempts.get(key)||0)+1;dailyRefreshRetryAttempts.set(key,attempt);
-  const delay=Math.min(300000,15000*2**Math.min(attempt-1,4));
-  const timer=setTimeout(()=>{dailyRefreshRetryTimers.delete(key);if(!canWork())return;void refreshNativeDaily(nextContract).catch(error=>onState({contract:nextContract,timeframe:"D",status:"daily-native-refresh-failed",retryScheduled:true,error:String(error?.message||error)}))},delay);
-  dailyRefreshRetryTimers.set(key,timer);
-  onState({contract:nextContract,timeframe:"D",status:"daily-native-retry-scheduled",retryInMs:delay,attempt});
- }
- async function refreshNativeDaily(nextContract){
-  const key=keyOf(nextContract,"D"),last=dailyRefreshAt.get(key)||0;
-  if(Date.now()-last<60000)return true;
-  if(dailyRefreshJobs.has(key))return dailyRefreshJobs.get(key);
-  const job=(async()=>{
-   const fresh=await fetchNativeDaily(nextContract);
-   if(!fresh.length)throw new Error("Gate native UTC+8 daily candle request returned empty");
-   if(!canWork()){dailyRefreshFailures.add(key);return false;}
-   const persisted=await write(key,fresh,false,"daily-native-rest-update");
-   if(persisted!==true)throw new Error("Daily K-line cache persistence is pending");
-   const emaResult=await updateEmaCache(key,fresh),snapshot=emaResult.snapshot||await read(key),rows=normalize(snapshot.candles||[],"D");
-   const dailyGaps=findCandleGaps(rows,"D");
-   if(dailyGaps.length){if(!realtimeGapAlerts.has(key)){realtimeGapAlerts.add(key);onState({status:"cache-integrity-mismatch",key,contract:nextContract,timeframe:"D",gapCount:dailyGaps.length,gaps:dailyGaps.slice(0,5),source:"daily-native-refresh-history-check"});}}else realtimeGapAlerts.delete(key);
-   if(emaResult.status==="failed")throw new Error("Daily EMA cache update failed after native REST refresh");
-   if(contract===nextContract&&timeframe==="D"&&canWork()){
-    candles=rows;loadedKey=key;
-    complete=isHistorySnapshotVerified(snapshot,rows,"D");
-    let emaValues=emaResult.values||null;
-    if(emaResult.updated&&!emaValues){const db=await getDB();emaValues=db?await readEmaSeries(key,rows,db):null}
-    render(candles,selection,"D",emaValues||null,emaResult.deferred);
-   }
-   dailyRefreshAt.set(key,Date.now());dailyRefreshFailures.delete(key);dailyRefreshRetryAttempts.delete(key);
-   const retryTimer=dailyRefreshRetryTimers.get(key);if(retryTimer){clearTimeout(retryTimer);dailyRefreshRetryTimers.delete(key)}
-   onState({contract:nextContract,timeframe:"D",count:rows.length,status:"daily-native-rest-updated",emaVerified:emaResult.updated,emaDeferred:emaResult.deferred});
-   return true;
-  })().catch(error=>{scheduleDailyRefreshRetry(nextContract);throw error}).finally(()=>dailyRefreshJobs.delete(key));
-  dailyRefreshJobs.set(key,job);return job;
  }
  async function resyncLatest(){
   if(resyncPromise)return resyncPromise;
@@ -929,14 +808,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
   return resyncPromise;
  }
  async function ingestRealtime(nextContract,tf,rawRows){
-  if(stopped||!canWork()||!nextContract||!["1H","2H","4H","8H","D","15m","30m"].includes(tf))return false;
-  // Gate WS exposes a native 1d feed without a timezone selector. Use its updates
-  // as a realtime trigger, then fetch the native UTC+8 daily candle via REST;
-  // never relabel a UTC0 daily OHLCV bar as a UTC+8 candle.
-  if(tf==="D"){
-   void refreshNativeDaily(nextContract).catch(error=>onState({contract:nextContract,timeframe:"D",key:keyOf(nextContract,"D"),status:"daily-native-refresh-failed",error:String(error?.message||error)}));
-   return true;
-  }
+  if(stopped||!canWork()||!nextContract||!TIMEFRAMES.includes(tf))return false;
   const normalized=normalize(rawRows,tf);
   if(!normalized.length)return false;
   const receivedAt=sourceTimestamp(),incoming=normalized.map(row=>({...row,_wsReceivedAt:receivedAt}));
@@ -946,8 +818,6 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
   if(contract===nextContract&&timeframe===tf){
    candles=loadedKey===key?retainActiveRows(nextContract,tf,merge(candles,incoming)):merge(incoming);
    loadedKey=key;
-  }else if(tf==="1H"&&contract===nextContract&&timeframe==="2H"){
-   twoHourHourly=merge(twoHourHourly,incoming).slice(-12);
   }
   scheduleWrite(key,incoming,false,"websocket-global-update");
   return true;
@@ -984,7 +854,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
   const item=bySymbol.get(nextSymbol),c=nextContract||item?.gateContract||item?.contract;
   if(!c)throw new Error("A Gate USDT perpetual contract is required");
   const key=keyOf(c,tf),sameSelectedSeries=loadedKey===key,previousComplete=complete;
-  selection++;const token=selection;twoHourHourly=[];symbol=nextSymbol;contract=c;timeframe=tf;complete=sameSelectedSeries?previousComplete:false;
+  selection++;const token=selection;symbol=nextSymbol;contract=c;timeframe=tf;complete=sameSelectedSeries?previousComplete:false;
   frame?.contentWindow?.migrateLegacyViewportKey?.(key);
   const volatileRows=merge(memoryCache.get(key)?.candles||[]);
   try{
@@ -1008,7 +878,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
    onState({symbol,contract,timeframe,count:cachedRows.length,historyComplete:complete,status:"cache-loaded"});
    const displayEma=cachedEmaPayload&&sameEmaSourceRows(candles,cachedEmaPayload.rows,tf)?cachedEmaPayload.values:null;
    // Rendering is a presentation concern: a missing or temporarily unavailable view
-   // must not abort cache migration, EMA verification/rebuild, or 2H cache seeding.
+   // must not abort cache migration or EMA verification/rebuild.
    const displayCommitted=render(candles,token,tf,displayEma,false,false);
    if(!displayCommitted)onState({symbol,contract,timeframe:tf,key,status:"view-render-deferred",dataReady:true});
    if(displayEma)onState({status:"ema-cache-display-ready",key,candleCount:cachedEmaPayload.rows.length,source:cachedEmaPayload.source,synchronized:true});
@@ -1029,24 +899,6 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
     })();
    }
 
-   // 2H is the only derived live timeframe and is built from its 1H source.
-   // D is sourced from Gate native 1d REST; its WS feed triggers that native refresh.
-   if(tf==="2H"){
-    void (async()=>{
-     try{
-      const oneKey=keyOf(c,"1H"),oneSnapshot=await read(oneKey);
-      if(!current(token)||!canWork())return;
-      const hourlyRows=normalize(oneSnapshot.candles||[],"1H");
-      // Merge the asynchronous cache seed with 1H rows received while the read was in flight.
-      // The realtime rows carry source timestamps and must not be overwritten by an older cache snapshot.
-      twoHourHourly=merge(twoHourHourly,hourlyRows).slice(-12);
-      if(loadedKey===key&&candles.length){
-       const db=await getDB(),emaValues=db?await readEmaSeries(key,candles,db):null;
-       if(current(token)&&loadedKey===key)render(candles,token,tf,emaValues||null);
-      }
-     }catch(error){onState({symbol,contract:c,timeframe:tf,status:"2h-cache-seed-failed",error:String(error?.message||error)})}
-    })();
-   }
    // Cached K-lines are the immediate display source. Realtime subscriptions update them;
    // the independent backfill engine owns every missing range and latest-tail repair.
    // A committed empty snapshot is still a successful selection: it clears the
@@ -1065,25 +917,23 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
    return render(candles,token,tf,null,false,false)&&loadedKey===key;
   }
  }
- function suspend(){paused=true;if(emaRepairTimer){clearTimeout(emaRepairTimer);emaRepairTimer=0;emaRepairTimerDue=0}if(cacheRetryTimer){clearTimeout(cacheRetryTimer);cacheRetryTimer=0}for(const timer of dailyRefreshRetryTimers.values())clearTimeout(timer);dailyRefreshRetryTimers.clear();for(const controller of requestControllers)controller.abort("page-hidden");void flushPendingWrites()}
+ function suspend(){paused=true;if(emaRepairTimer){clearTimeout(emaRepairTimer);emaRepairTimer=0;emaRepairTimerDue=0}if(cacheRetryTimer){clearTimeout(cacheRetryTimer);cacheRetryTimer=0}for(const controller of requestControllers)controller.abort("page-hidden");void flushPendingWrites()}
  function resume(){
   if(stopped||isHidden())return false;
   paused=false;
   if(pendingWrites.size)void flushPendingWrites();
-  for(const key of dailyRefreshFailures){const nextContract=key.slice(10,-2);void refreshNativeDaily(nextContract).catch(error=>onState({contract:nextContract,timeframe:"D",status:"daily-native-refresh-failed",retryScheduled:true,error:String(error?.message||error)}))}
   void restoreEmaRepairTasks().then(()=>scheduleEmaRepair(0)).catch(error=>onState({status:"ema-repair-task-recovery-failed",error:String(error?.message||error)}));
   if(contract){
    return select(symbol,contract,timeframe);
   }
   return false;
  }
- function destroy(){if(stopped)return;stopped=true;paused=true;if(emaRepairTimer){clearTimeout(emaRepairTimer);emaRepairTimer=0;emaRepairTimerDue=0}if(cacheRetryTimer){clearTimeout(cacheRetryTimer);cacheRetryTimer=0}for(const timer of dailyRefreshRetryTimers.values())clearTimeout(timer);dailyRefreshRetryTimers.clear();selection++;realtimeGapAlerts.clear();for(const controller of requestControllers)controller.abort("controller-destroyed");hotCacheChannel?.close();for(const key of hotSeriesCache.keys())EMA_DISPLAY_HOT_CACHE.delete(key);hotSeriesCache.clear();void flushPendingWrites()}
+ function destroy(){if(stopped)return;stopped=true;paused=true;if(emaRepairTimer){clearTimeout(emaRepairTimer);emaRepairTimer=0;emaRepairTimerDue=0}if(cacheRetryTimer){clearTimeout(cacheRetryTimer);cacheRetryTimer=0}selection++;realtimeGapAlerts.clear();for(const controller of requestControllers)controller.abort("controller-destroyed");hotCacheChannel?.close();for(const key of hotSeriesCache.keys())EMA_DISPLAY_HOT_CACHE.delete(key);hotSeriesCache.clear();void flushPendingWrites()}
 
  async function exportDiagnostics(){
   const db=await getDB();
   if(!db)throw new Error("IndexedDB unavailable; local cache diagnostics cannot be read");
   const plan=buildPatrolPlan(instruments,symbol,timeframe),series=[];
-  const hourlyByContract=new Map(),hourlyCompleteByContract=new Map();
   for(const task of plan){
    const result=await new Promise((resolve,reject)=>{
     let tx;
@@ -1171,38 +1021,8 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
     cacheMode:meta?.cacheMode??"missing"
    };
    series.push(entry);
-   if(task.timeframe==="1H"){
-    hourlyByContract.set(task.contract,rows);
-    hourlyCompleteByContract.set(task.contract,isHistorySnapshotVerified(meta,rows,"1H")&&isHistoryCacheConsistent(meta,rows,"1H")&&gaps.length===0);
-   }
   }
   const byKey=new Map(series.map(item=>[item.key,item]));
-  for(const task of plan.filter(item=>item.timeframe==="2H")){
-   const actual=byKey.get(task.key),hourly=hourlyByContract.get(task.contract)||[];
-   const actualRowsResult=await new Promise((resolve,reject)=>{
-    let tx;try{tx=db.transaction([STORE],"readonly")}catch(error){reject(error);return}
-    const req=tx.objectStore(STORE).index("series").getAll(task.key);
-    req.onsuccess=()=>resolve(normalize((req.result||[]).map(({id,series,...row})=>row),"2H"));
-    req.onerror=()=>reject(req.error||tx.error||new Error("2H diagnostic read failed"));
-    tx.onerror=tx.onabort=()=>reject(tx.error||new Error("2H diagnostic transaction failed"));
-   });
-   const hourlyHistoryComplete=hourlyCompleteByContract.get(task.contract)===true;
-   if(!hourlyHistoryComplete){
-    actual.twoHourSourceCheck={hourlySourceRows:hourly.length,hourlyHistoryComplete:false,checkedRows:0,missingOrExtraPairs:0,ohlcvMismatches:0,volumeVerification:"source-incomplete"};
-   }else{
-    const expected=aggregate2H(hourly),expectedByTime=new Map(expected.map(row=>[row.t,row])),actualByTime=new Map(actualRowsResult.map(row=>[row.t,row]));
-    let missingPairs=0,mismatches=0,checked=0;
-    for(const pair of expected){
-     const row=actualByTime.get(pair.t);
-     if(!row){missingPairs++;continue}
-     checked++;
-     if(row.o!==pair.o||row.h!==pair.h||row.l!==pair.l||row.c!==pair.c||row.v!==pair.v)mismatches++;
-    }
-    for(const row of actualRowsResult)if(!expectedByTime.has(row.t))missingPairs++;
-    actual.twoHourSourceCheck={hourlySourceRows:hourly.length,hourlyHistoryComplete:true,checkedRows:checked,missingOrExtraPairs:missingPairs,ohlcvMismatches:mismatches,volumeVerification:hourly.length===0||checked===0?"source-incomplete":(missingPairs===0&&mismatches===0?"verified":"failed")};
-   }
-   actual.fullyVerified=actual.fullyVerified&&isTwoHourSourceCheckVerified(actual.twoHourSourceCheck);
-  }
   const complete=series.filter(item=>item.fullyVerified).length;
   return {
    generatedAt:new Date().toISOString(),readOnly:true,database:DB_NAME,databaseVersion:DB_VERSION,
