@@ -44,7 +44,7 @@ lifecycle.listen(document,"keydown",event=>{if(event.code!=="Space"||event.repea
 const GATE_INSTRUMENTS=INSTRUMENTS.map(item=>Object.freeze({...item,gateContract:GATE_CONTRACTS[item.symbol]}));
 const controllerState=()=>controller?.state||{symbol:"",contract:"",timeframe};
 let backfill=null,maintenance=null;
-controller=createGateKlineController({frame:{contentWindow:view},instruments:GATE_INSTRUMENTS,isHidden:hidden,onState:state=>{if(["request-failed","cache-unavailable","cache-write-failed","cache-read-failed","realtime-write-verification-failed"].includes(state.status))console.warn("[V14 Gate data]",state);}});
+controller=createGateKlineController({frame:{contentWindow:view},instruments:GATE_INSTRUMENTS,isHidden:hidden,onState:state=>{if(["request-failed","cache-unavailable","cache-write-failed","cache-read-failed","realtime-write-verification-failed"].includes(state.status))console.warn("[V14 Gate data]",state);if(["cache-integrity-mismatch","realtime-write-verification-failed","websocket-resync-failed"].includes(state.status)&&!destroyed&&!hidden())void maintenance?.run("integrity-mismatch",state.key);}});
 backfill=createV10BackfillSystem({instruments:GATE_INSTRUMENTS,isHidden:hidden,verifySeries:({contract,timeframe})=>controller.reconcileBackfillUpdate(contract,timeframe),onSeriesUpdated:({contract,timeframe})=>controller.reconcileBackfillUpdate(contract,timeframe),onState:state=>{if(["backfill-series-failed","backfill-engine-failed"].includes(state.status))console.warn("[V14 Gate backfill]",state);}});
 maintenance=createKlineMaintenanceCoordinator({controller,backfill,isHidden:hidden});
 function selectSymbol(symbol){const item=activeUniverse.find(x=>x.symbol===symbol),contract=GATE_CONTRACTS[symbol];if(!item||!contract)return Promise.resolve(false);drawingTools.setSymbol(symbol);return controller.select(symbol,contract,timeframe);}
@@ -71,7 +71,7 @@ function startMarketSubscriptions(){
   onCandle:(contract,tf,rows,meta)=>{void controller.ingestRealtime(contract,tf,rows,meta).catch(error=>console.warn("[V14 Gate realtime]",error));},
   onTicker:(contract,row)=>{const quote=normalizeGateCardTicker(row),item=INSTRUMENTS.find(entry=>GATE_CONTRACTS[entry.symbol]===contract);if(quote&&item){cardTickerLastUpdate.set(contract,Date.now());window.updateQuotes?.([[item.index,quote.last,quote.open]]);}},
   onTickerStale:()=>void refreshCardQuotes(),
-  onResync:()=>{void controller.resyncLatest();void maintenance.run("resume");void refreshCardQuotes();},
+  onResync:()=>{void controller.resyncLatest();void refreshCardQuotes();},
   isHidden:hidden,
   onState:state=>{if(state.status!=="websocket-update"&&state.status!=="websocket-ticker-update")console.info("[V14 Gate WS]",state);}
  });
