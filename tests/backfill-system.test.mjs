@@ -197,8 +197,9 @@ test("targeted internal-gap repair preserves a valid history-boundary proof with
  globalThis.fetch=async input=>{
   const url=new URL(String(input)),from=Number(url.searchParams.get("from")),to=Number(url.searchParams.get("to"));
   if(Number.isFinite(from)&&Number.isFinite(to)){
+   if(from<=oldest&&to>=latest){boundaryAuditRequests++;return response(rows.map(row=>row))}
    if(to<oldest){boundaryAuditRequests++;return response([])}
-   if(from<=missing&&to>=missing){targetedRequests++;return response([candle(missing)])}
+   if(from===missing&&to===missing){targetedRequests++;return response([candle(missing)])}
   }
   return response([]);
  };
