@@ -90,7 +90,7 @@ export async function fetchTargetedCandle(contract,tf,timestamp,signal,seriesKey
  const from=Math.max(0,timestamp-2*step),to=timestamp+3*step-1;
  return (await requestRangePage(contract,tf,from,to,signal,seriesKey)).filter(row=>row.t===timestamp);
 }
-export function shouldRunFullHistoryAudit({forceSourceAudit=false,invalidRowCount=0,rowKeyMismatch=false,metadataBoundsMismatch=false,metadataCountMismatch=false,internalGapCount=0}={}){
+export function shouldSkipCompletedSeries({reason="",localCacheReadFailed=false,explicitTargetRepair=false,completedHistoryVerified=false}={}){\n return !localCacheReadFailed&&!explicitTargetRepair&&completedHistoryVerified&&reason!=="open"&&reason!=="resume";\n}\n\nexport function shouldRunFullHistoryAudit({forceSourceAudit=false,invalidRowCount=0,rowKeyMismatch=false,metadataBoundsMismatch=false,metadataCountMismatch=false,internalGapCount=0}={}){
  return forceSourceAudit===true||Number(invalidRowCount)>0||rowKeyMismatch===true||metadataBoundsMismatch===true||(metadataCountMismatch===true&&Number(internalGapCount)<=0);
 }
 
@@ -479,7 +479,7 @@ export function createV10BackfillSystem({instruments=[],onState=()=>{},onSeriesU
      }
      const completedHistoryVerified=localRows?
       hasVerifiedCompletedHistory(prev,meta,task.key,task.timeframe,localRows):false;
-     if(!localCacheReadFailed&&!explicitTargetRepair&&completedHistoryVerified&&reason!=="open"&&reason!=="resume"){
+     if(shouldSkipCompletedSeries({reason,localCacheReadFailed,explicitTargetRepair,completedHistoryVerified})){
       emit({status:"backfill-series-scan-skipped",symbol:task.symbol,contract:task.contract,timeframe:task.timeframe,key:task.key,reason:"full-local-cache-integrity-verified"});
       continue;
      }
