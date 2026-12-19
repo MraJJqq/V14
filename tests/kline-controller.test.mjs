@@ -803,7 +803,7 @@ test("controller has no legacy full-history queue or queue diagnostics", async (
   assert.doesNotMatch(controller, /enableHistoryBackfill|startHistoryQueue|runHistoryQueue|runBackfillPeriod|backfillPeriod|historyQueue|forceLatest=false/);
   assert.match(controller, /async function reconcileBackfillUpdate/);
   assert.doesNotMatch(controller, /async function repairGaps|async function updateLatest\s*\(|latestRepairTimer|scheduleLatestRepairRetry|restoreRepairTasks|persistRepairTask/);
-  assert.match(controller, /async function refreshNativeDaily/);
+  assert.match(controller, /async function resyncLatest/);
   assert.match(controller, /async function fetchNativeDaily/);
 });
 
@@ -890,7 +890,7 @@ test("realtime K-line and EMA are committed together after EMA persistence", asy
   "EMA persistence must complete before the active snapshot is painted");
  assert.match(flush[0],/render\(candles,selection,timeframe,emaValues\|\|null,emaResult\.deferred\)/,
   "the active K-line snapshot must be painted only with its matching EMA values or with the overlay cleared");
- const render=source.match(/function render\(rows,[\s\S]*?\n async function refreshNativeDaily/);
+ const render=source.match(/function render\(rows,[\s\S]*?\n async function resyncLatest/);
  const noEmaBranch=render?.[0]?.slice(render[0].indexOf("}else{"))||"";
  assert.ok(noEmaBranch.indexOf("setVegasEmaCandles?.([]")<noEmaBranch.indexOf("w.setCandles?.(displayRows"),
   "missing EMA data must clear the previous overlay before the new K-line rows are submitted");
@@ -902,7 +902,7 @@ test("same-series EMA overlay retains its last good values by timestamp during b
   "same-series cache refresh must retain the previous EMA overlay");
  assert.ok(overlay.includes("const oldPositions=new Map(candles.map((row,index)=>[row.t,index]))"),
   "retained EMA values must be remapped by candle timestamp");
- const render=controller.match(/function render\(rows,[\s\S]*?\n async function refreshNativeDaily/);
+ const render=controller.match(/function render\(rows,[\s\S]*?\n async function resyncLatest/);
  assert.ok(render,"controller render function must exist");
  assert.match(render[0],/setVegasEmaCandles\?\.\(\[\],\{\s*\},false\);w\.setCandles/,
   "an unpaired K-line repaint must clear stale EMA values before painting the new rows");
@@ -911,7 +911,7 @@ test("same-series EMA overlay retains its last good values by timestamp during b
 });
 
 
-// UTC+8 2H rule: every even Beijing hour is a candle boundary.
+
 
 
 
@@ -925,7 +925,7 @@ test("websocket reconnect calibrates latest data and routes detected gaps to tar
   const subscriptions = await readFile(new URL("../kline/gate-websocket-subscriptions.js", import.meta.url), "utf8");
   assert.match(controller, /async function resyncLatest\(\)/);
   assert.match(controller, /interval=\"\+interval\+\"&limit=3/);
-  assert.match(controller, /refreshNativeDaily\(nextContract\)/);
+  assert.doesNotMatch(controller, /refreshNativeDaily|aggregate2H|twoHour|timeframe==="D"|timeframe==="2H"/);
   assert.match(controller, /resyncLatest,resume,suspend/);
   assert.match(runtime, /onResync:\(\)=>\{void controller\.resyncLatest\(\)\}/);
   assert.match(subscriptions, /if\(reconnected\)\{try\{onResync\(/);
