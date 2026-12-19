@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import "fake-indexeddb/auto";
 
-const { buildPatrolPlan, createGateKlineController, emaCandlesForRender, expectedLatestCandleTimestamp, findCandleGaps, findRealtimeCandleGaps, findMissingRangeTimestamps, isValidCandle, GATE_REQUEST_TIMEOUT_MS, hasLatestCoverage, historyRetryDelay, mergePendingWriteRows, mergeCandleRows, candleSourceWins, isHistoryCacheConsistent, areCandleSeriesEqual, isHistorySnapshotVerified, inspectCandleCacheIntegrity } = await import("../kline/gate-kline-controller.js");
+const { buildPatrolPlan, createGateKlineController, emaCandlesForRender, expectedLatestCandleTimestamp, findCandleGaps, findRealtimeCandleGaps, findMissingRangeTimestamps, isValidCandle, GATE_REQUEST_TIMEOUT_MS, hasLatestCoverage, historyRetryDelay, mergePendingWriteRows, mergeCandleRows, candleSourceWins, isHistoryCacheConsistent, areCandleSeriesEqual, isHistorySnapshotVerified, inspectCandleCacheIntegrity, isValidEmaRecord } = await import("../kline/gate-kline-controller.js");
 const { websocketReconnectDelay } = await import("../kline/gate-websocket-subscriptions.js");
 const { sameEmaCandleSeries } = await import("../kline/v9-vegas-ema.js");
 const hour = 3600;
@@ -983,4 +983,20 @@ test("EMA display cache validates every persisted EMA row before returning value
  const reader=source.slice(start,end);
  assert.match(reader,/return readEmaSeries\(key,rows,db\)/);
  assert.doesNotMatch(reader,/meta\.values/,"unverified compact metadata arrays must not be painted");
+});
+
+test("EMA incremental updates reject records with invalid value signatures",()=>{
+ const periods=[12,36,43,144,169,576,676],key="gate-usdt:SIM_USDT:1H",timestamp=3600;
+ const record={id:key+"|"+timestamp,series:key,t:timestamp,sourceClose:100};
+ for(const period of periods)record["e"+period]=period===12?98:null;
+ let a=2166136261,b=2246822519;
+ for(const period of periods){
+  const value=record["e"+period],part=period+":"+(value===null?"null":Number.isFinite(value)?value.toPrecision(15):"invalid")+";";
+  for(let i=0;i<part.length;i++){const code=part.charCodeAt(i);a=Math.imul(a^code,16777619);b=Math.imul(b^code,2246822519)}
+ }
+ record.valueSignature=(a>>>0).toString(36)+":"+(b>>>0).toString(36);
+ assert.equal(isValidEmaRecord(record,key,timestamp,100),true);
+ record.e12=97;
+ assert.equal(isValidEmaRecord(record,key,timestamp,100),false);
+ assert.equal(isValidEmaRecord(record,key,timestamp,101),false);
 });
