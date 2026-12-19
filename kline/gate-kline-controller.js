@@ -865,7 +865,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
     const journalTask=durablePendingWrites.get(key);
     if(journalTask&&JSON.stringify(journalTask)===JSON.stringify(p)){durablePendingWrites.delete(key);persistPendingWriteJournal();}
     const writeInfo=writeCommitInfo.get(key)||null;writeCommitInfo.delete(key);
-    const realtimeWrite=/websocket|realtime/i.test(String(p.status||"")),sameCandleRealtimeWrite=realtimeWrite&&p.rows.length===1&&writeInfo?.previousNewestTimestamp!==null&&writeInfo?.previousNewestTimestamp===writeInfo?.newestTimestamp&&p.rows[0].t===writeInfo.newestTimestamp;
+    const realtimeWrite=/websocket|realtime/i.test(String(p.status||"")),sameCandleRealtimeWrite=realtimeWrite&&p.rows.length===1&&!!writeInfo&&writeInfo.previousNewestTimestamp!==null&&writeInfo.previousNewestTimestamp===writeInfo.newestTimestamp&&p.rows[0].t===writeInfo.newestTimestamp;
     const emaResult=sameCandleRealtimeWrite?{status:"unchanged",updated:false,deferred:false,snapshot:await read(key)}:await updateEmaCache(key,p.rows),snapshot=emaResult.snapshot||await read(key);
     if(emaResult.status==="failed")throw new Error("EMA persistence failed after K-line write");
     let emaValues=emaResult.values||null;
