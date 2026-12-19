@@ -68,8 +68,12 @@ test("routine EMA persistence does not discard a matching realtime hot cache",as
 
 test("EMA rollover validates the prior closed-candle signature before using incremental values",async()=>{
  const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
- assert.match(source,/function getHotEmaForRollover\(key,rows,tf\)\{[\s\S]*?entry\.rows\.length!==rows\.length[\s\S]*?entry\.signature!==closedEmaSourceSignature\(rows\.slice\(0,-1\),tf\)/);
- assert.doesNotMatch(source,/entry\.rows!==rows/,"same-candle OHLC updates must not invalidate the rollover base when timestamps and closed inputs still match");
+ const rollover=source.match(/function getHotEmaForRollover\(key,rows,tf\)\{[\s\S]*?\n/);
+ assert.ok(rollover,"rollover EMA cache getter must exist");
+ assert.match(rollover[0],/entry\.rows\.length!==rows\.length/);
+ assert.match(rollover[0],/entry\.signature!==closedEmaSourceSignature\(rows\.slice\(0,-1\),tf\)/);
+ assert.doesNotMatch(rollover[0],/entry\.rows!==rows/,
+  "same-candle OHLC updates must not invalidate the rollover base when timestamps and closed inputs still match");
  assert.match(source,/const previousEma=candleRolled\?getHotEmaForRollover\(key,previousRows,tf\):null/,
-  "same-candle ticks may reuse the row-bound cache, but a rollover must verify its closed source");
+  "same-candle ticks do not need to read or rebuild EMA; a rollover validates the closed source");
 });
