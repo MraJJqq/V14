@@ -5,7 +5,7 @@ const read=path=>readFile(new URL("../"+path,import.meta.url),"utf8");
 
 test("V14 runtime is the V13 UI lifecycle template with Gate adapters",async()=>{
  const runtime=await read("modules/v14-runtime.js");
- for(const token of ["createV9KlineView","mountV9DrawingTools","createGateKlineController","createGateWebSocketSubscriptions","controller.repairUniverse","pendingRealtime","userRotationPaused=true"])assert.ok(runtime.includes(token),token);
+ for(const token of ["createV9KlineView","mountV9DrawingTools","createGateKlineController","createGateWebSocketSubscriptions","createV14BackfillSystem","pendingRealtime","userRotationPaused=true"])assert.ok(runtime.includes(token),token);
  assert.doesNotMatch(runtime,/Bitget|createBitget|api\.bitget\.com|createV10BackfillSystem|createKlineMaintenanceCoordinator/);
 });
 test("V14 timeframe switching has no fade animation or 1.5-second delay",async()=>{
