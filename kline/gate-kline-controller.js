@@ -86,6 +86,12 @@ export function areCandleSeriesEqual(actualRows,expectedRows,tf){
 }
 export function historyRetryDelay(attempt){return Math.min(300000,30000*2**Math.min(Math.max(0,Number(attempt)||0),4));}
 const keyOf=(contract,tf)=>"gate-usdt:"+contract+":"+tf;
+export function buildLatestResyncTarget(contract,tf){
+ const interval=({"15m":"15m","30m":"30m","1H":"1h","4H":"4h","8H":"8h"})[tf];
+ if(!contract||!interval)return null;
+ const key=keyOf(contract,tf);
+ return {contract,timeframe:tf,key,url:API+"/candlesticks?contract="+encodeURIComponent(contract)+"&interval="+interval+"&limit=3"};
+}
 export function buildPatrolPlan(instruments=[],activeSymbol="",activeTimeframe="4H"){
  const active=instruments.find(item=>item.symbol===activeSymbol);
  const ordered=active?[active,...instruments.filter(item=>item!==active)]:instruments;
@@ -905,48 +911,26 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
   if(resyncPromise)return resyncPromise;
   if(!canWork())return false;
   const run=(async()=>{
-  await refreshServerTimeIfStale();
-  const native=[["15m","15m"],["30m","30m"],["1H","1h"],["4H","4h"],["8H","8h"]],series=[];
-  for(const item of instruments){
-   const nextContract=item.gateContract||String(item.contract||"").replace(/USDT$/,"_USDT");
-   if(!nextContract)continue;
-   for(const [tf,interval] of native){
-    const key=keyOf(nextContract,tf),url=API+"/candlesticks?contract="+encodeURIComponent(nextContract)+"&interval="+interval+"&limit=3";
-    series.push({contract:nextContract,timeframe:tf,key,url});
+   await refreshServerTimeIfStale();
+   const item=buildLatestResyncTarget(contract,timeframe);
+   if(!item)return false;
+   let outcome=false;
+   try{
+    const rows=await request(item.url,item.timeframe,"latest",item.key);
+    if(!rows.length)throw new Error("Reconnect calibration returned no valid candles");
+    scheduleWrite(item.key,rows,false,"websocket-reconnect-latest-calibration");
+    let writeResult=await flushPendingWrites();
+    for(let attempt=0;attempt<5&&pendingWrites.has(item.key)&&writeResult?.ok!==false;attempt++)writeResult=await flushPendingWrites();
+    const snapshot=await read(item.key),cached=merge(snapshot?.candles||[]);
+    const gaps=findCandleGaps(cached,item.timeframe),latestCoverage=hasLatestCoverage(cached,item.timeframe);
+    const pendingWrite=pendingWrites.has(item.key);
+    outcome=writeResult?.ok===true&&!pendingWrite&&!gaps.length&&latestCoverage;
+    if(!outcome)onState({status:"websocket-resync-latest-incomplete",contract:item.contract,timeframe:item.timeframe,key:item.key,gapCount:gaps.length,latestCoverageMissing:!latestCoverage,pendingWrite});
+    else onState({status:"websocket-resync-latest-completed",seriesCount:1,failedSeries:0,gapSeries:0,pendingWriteCount:0,persisted:true});
+   }catch(error){
+    onState({status:"websocket-resync-failed",contract:item.contract,timeframe:item.timeframe,key:item.key,error:String(error?.message||error)});
    }
-  }
-  // Reconnect covers every subscribed series, but REST calibration is deliberately
-  // bounded to the same two-worker maintenance concurrency as historical repair.
-  const queue=series.slice(),outcomes=[];
-  async function resyncWorker(){
-   while(queue.length&&canWork()){
-    const item=queue.shift();
-    try{
-     const rows=await request(item.url,item.timeframe,"latest",item.key);
-     if(!rows.length)throw new Error("Reconnect calibration returned no valid candles");
-     scheduleWrite(item.key,rows,false,"websocket-reconnect-latest-calibration");
-     outcomes.push(true);
-    }catch(error){
-     outcomes.push(false);
-     onState({contract:item.contract,timeframe:item.timeframe,key:item.key,status:"websocket-resync-failed",error:String(error?.message||error)});
-    }
-   }
-  }
-  await Promise.all(Array.from({length:Math.min(2,queue.length)},()=>resyncWorker()));
-  let writeResult=await flushPendingWrites();
-  for(let attempt=0;attempt<5&&pendingWrites.size>0&&writeResult?.ok!==false;attempt++)writeResult=await flushPendingWrites();
-  let gapSeries=0;
-  for(const item of series){
-   if(!canWork())return false;
-   const snapshot=await read(item.key),rows=merge(snapshot?.candles||[]);
-   const gaps=findCandleGaps(rows,item.timeframe),latestCoverage=hasLatestCoverage(rows,item.timeframe);
-   if(gaps.length||!latestCoverage){gapSeries++;if(!realtimeGapAlerts.has(item.key)){realtimeGapAlerts.add(item.key);onState({status:"cache-integrity-mismatch",key:item.key,contract:item.contract,timeframe:item.timeframe,gapCount:gaps.length,gaps:gaps.slice(0,5),latestCoverageMissing:!latestCoverage,source:"websocket-reconnect-history-check"});}}else realtimeGapAlerts.delete(item.key);
-  }
-  const pendingWriteCount=pendingWrites.size;
-  const failed=outcomes.filter(value=>value!==true).length+(writeResult?.ok===false?writeResult.failedKeys.length:0)+(pendingWriteCount>0?pendingWriteCount:0);
-  const ok=failed===0&&gapSeries===0;
-  onState({status:ok?"websocket-resync-latest-completed":"websocket-resync-latest-incomplete",seriesCount:series.length,failedSeries:failed,gapSeries,pendingWriteCount,persisted:writeResult?.ok===true&&pendingWriteCount===0});
-  return ok;
+   return outcome;
   })();
   resyncPromise=run.finally(()=>{resyncPromise=null});
   return resyncPromise;
