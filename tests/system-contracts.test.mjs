@@ -546,8 +546,9 @@ test("all-series realtime subscriptions and historical backfill are the only K-l
   assert.doesNotMatch(backfill,/fullInventoryPass/, "startup and resume must not force an all-series inventory");
   assert.match(backfill,/const explicitTargetRepair=\(reason==="integrity-mismatch"\|\|reason==="manual-refresh"\)/,
     "explicit repair may bypass verified-history skipping only for its target series");
-  assert.match(backfill,/if\(prev\?\.status==="completed"\)\{[\s\S]*?readAll\(marketDB,ROWS,"series",task\.key\)/,\n    "completed history may be skipped only after the entire local series is read");\n  assert.match(backfill,/reason==="resume"/);
-    "resume must preserve completed history tasks and only continue unfinished work");
+  assert.match(backfill,/if\(prev\?\.status==="completed"\)\{[\s\S]*?readAll\(marketDB,ROWS,"series",task\.key\)/,
+    "completed history may be skipped only after the entire local series is read");
+  assert.match(backfill,/reason==="resume"/);
   assert.doesNotMatch(backfill,/2H|twoHour|\bD\b|interval=1d/,"backfill must be limited to the five active periods");
   assert.match(controller,/async function ingestRealtime\(nextContract,tf,rawRows\)/);
   assert.match(manager,/\[\["15m","15m"\],\["30m","30m"\],\["1h","1H"\],\["4h","4H"\],\["8h","8H"\]\]/);
