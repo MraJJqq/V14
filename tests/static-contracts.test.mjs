@@ -30,3 +30,9 @@ test("V14 entry point loads Gate runtime and V13-compatible visual modules",asyn
  assert.match(html,/cards\/rolling-cards\.css/);
  assert.match(html,/v9-modules\.css/);
 });
+
+test("logo countdown recognizes all five Gate-native periods, including UTC-aligned 8H",async()=>{
+ const logo=await read("modules/logo/logo.js");
+ assert.match(logo,/"8H":28800000/);
+ assert.doesNotMatch(logo,/"D":86400000/);
+});
