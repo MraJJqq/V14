@@ -228,7 +228,7 @@ function buildRealtimeEmaValues(rows,tf,now=Date.now()){
   String(period),Array.from(calculated.get(period)||[],value=>Number.isFinite(value)?value:null)
  ]));
 }
-function buildIncrementalRealtimeEmaValues(previousRows,rows,tf,previousValues,now=Date.now()){
+export function buildIncrementalRealtimeEmaValues(previousRows,rows,tf,previousValues,now=Date.now()){
  const closed=rows.filter(row=>isClosedCandle(row,tf,now)),lastClosed=closed.at(-1);
  const closedIndex=lastClosed?rows.findIndex(row=>row.t===lastClosed.t):-1;
  if(!Array.isArray(previousRows)||!previousRows.length||!previousValues||
