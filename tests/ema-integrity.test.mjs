@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { EMA_PERIODS, calculateVegasEma, seedEmaValue, advanceEmaValue } from "../kline/ema-engine.js";
-import { closedEmaSourceSignature, isEmaCacheMetadataCompatible, isEmaLocalSourceReady, expectedLatestCandleTimestamp } from "../kline/gate-kline-controller.js";
+import { closedEmaSourceSignature, isEmaCacheMetadataCompatible, isEmaLocalSourceReady, expectedLatestCandleTimestamp, calculateEmaRows, buildIncrementalRealtimeEmaValues, buildIncrementalRealtimeEmaTail } from "../kline/gate-kline-controller.js";
 
 
 test("EMA cache remains reusable while only the in-progress candle changes", () => {
@@ -28,6 +28,47 @@ test("EMA cache remains reusable while only the in-progress candle changes", () 
     "a closed-candle close correction must invalidate EMA cache");
 });
 
+test("incremental realtime EMA is numerically identical to a full V13-style closed-candle rebuild", () => {
+  const tf="1H",step=3600,bucket=Math.floor(Date.now()/(step*1000))*step;
+  const previousRows=Array.from({length:800},(_,index)=>{
+    const t=bucket-step-(799-index)*step,c=80+index*0.17+(index%9)*0.31;
+    return {t,o:c,h:c+1,l:c-1,c,v:10};
+  });
+  const nextRows=[...previousRows,{t:bucket,o:220,h:221,l:219,c:220,v:10}];
+  const beforeBoundary=bucket*1000-1000,afterBoundary=bucket*1000+1000;
+  const previousCalculated=calculateEmaRows(previousRows,tf,beforeBoundary);
+  const previousValues=Object.fromEntries(EMA_PERIODS.map(period=>[
+    String(period),Array.from(previousCalculated.get(period),value=>Number.isFinite(value)?value:null)
+  ]));
+  const incremental=buildIncrementalRealtimeEmaValues(previousRows,nextRows,tf,previousValues,afterBoundary);
+  const full=calculateEmaRows(nextRows,tf,afterBoundary);
+  for(const period of EMA_PERIODS){
+    const expected=Array.from(full.get(period),value=>Number.isFinite(value)?value:null);
+    assert.equal(incremental[String(period)].length,expected.length);
+    for(let index=0;index<expected.length;index++){
+      const actual=incremental[String(period)][index],target=expected[index];
+      if(target===null)assert.equal(actual,null,"EMA"+period+" index "+index+" should remain unavailable");
+      else assert.ok(Math.abs(actual-target)<1e-10,"EMA"+period+" index "+index+" must match a full rebuild");
+    }
+  }
+  // The longest EMA must seed exactly when the rollover closes its first required candle.
+  const seedPreviousRows=Array.from({length:EMA_PERIODS.at(-1)},(_,index)=>{
+    const t=bucket-step-(EMA_PERIODS.at(-1)-1-index)*step,c=120+index*0.11+(index%5)*0.2;
+    return {t,o:c,h:c+1,l:c-1,c,v:8};
+  });
+  const seedNextRows=[...seedPreviousRows,{t:bucket,o:240,h:241,l:239,c:240,v:8}];
+  const seedPrior=calculateEmaRows(seedPreviousRows,tf,beforeBoundary);
+  const seedPreviousValues=Object.fromEntries(EMA_PERIODS.map(period=>[
+    String(period),Array.from(seedPrior.get(period),value=>Number.isFinite(value)?value:null)
+  ]));
+  const seeded=buildIncrementalRealtimeEmaValues(seedPreviousRows,seedNextRows,tf,seedPreviousValues,afterBoundary);
+  const seededFull=calculateEmaRows(seedNextRows,tf,afterBoundary);
+  for(const period of EMA_PERIODS){
+    const expected=Array.from(seededFull.get(period),value=>Number.isFinite(value)?value:null);
+    assert.deepEqual(seeded[String(period)],expected,"EMA"+period+" must match the full rebuild at its first valid seed boundary");
+  }
+});
+
 test("all seven EMA periods use SMA seed and the standard recursive EMA formula", () => {
   const rows = Array.from({ length: 700 }, (_, i) => ({ t: (i + 1) * 3600, c: 100 + i * 0.25 + (i % 7) }));
   const calculated = calculateVegasEma(rows);
@@ -44,7 +85,7 @@ test("all seven EMA periods use SMA seed and the standard recursive EMA formula"
 
 test("shorter EMA periods are not blocked by the longest configured period", async () => {
   const source = await readFile(new URL("../kline/gate-kline-controller.js", import.meta.url), "utf8");
-  const readiness = source.match(/export function isEmaLocalSourceReady\(snapshot,rows,tf,now=Date\.now\(\)\)\{[\s\S]*?\n\}/);
+  const readiness = source.match(/export function isEmaLocalSourceReady\(snapshot,rows,tf,now=Date\.now\(\)\+GATE_SERVER_OFFSET\)\{[\s\S]*?\n\}/);
   assert.ok(readiness, "local EMA readiness predicate must exist");
   assert.match(readiness[0], /closedCount>=Math\.min\(\.\.\.EMA_PERIODS\)/);
   assert.doesNotMatch(readiness[0], /closedCount>=Math\.max\(\.\.\.EMA_PERIODS\)/);
@@ -90,7 +131,7 @@ test("EMA history completion remains proof-gated and local EMA eligibility is in
   assert.match(ready[0], /snapshot\.historyComplete===true/);
   assert.match(ready[0], /isValidHistoryBoundaryProof\(snapshot\.historyBoundaryProof/);
   assert.doesNotMatch(ready[0], /isHistoryCacheConsistent|isHistorySnapshotVerified|findCandleGaps|hasLatestCoverage/, "history proof check must not rescan candle rows already checked by local readiness");
-  const lifecycle = source.match(/export function getEmaReadiness\(snapshot,rows,tf,now=Date\.now\(\)\)\{[\s\S]*?\n\}/);
+  const lifecycle = source.match(/export function getEmaReadiness\(snapshot,rows,tf,now=Date\.now\(\)\+GATE_SERVER_OFFSET\)\{[\s\S]*?\n\}/);
   assert.ok(lifecycle, "all EMA consumers must share one readiness classifier");
   assert.match(lifecycle[0], /isEmaLocalSourceReady\(snapshot,rows,tf,now\)/);
   assert.match(lifecycle[0], /isEmaHistoryReady\(snapshot,tf\)/);
@@ -99,7 +140,7 @@ test("EMA history completion remains proof-gated and local EMA eligibility is in
   assert.match(lifecycle[0], /"verified"/);
   assert.match(source, /isEmaCacheReadSourceReady\(rows,tf\)/,
     "cached EMA integrity is checked independently of current history metadata");
-  const localReady = source.match(/export function isEmaLocalSourceReady\(snapshot,rows,tf,now=Date\.now\(\)\)\{[\s\S]*?\n\}/);
+  const localReady = source.match(/export function isEmaLocalSourceReady\(snapshot,rows,tf,now=Date\.now\(\)\+GATE_SERVER_OFFSET\)\{[\s\S]*?\n\}/);
   assert.ok(localReady, "local EMA calculation must have an independent readiness predicate");
   assert.match(localReady[0], /snapshot\.cacheMode==="indexeddb"/);
   assert.match(localReady[0], /closedCount>=Math\.min\(\.\.\.EMA_PERIODS\)/);
@@ -150,16 +191,20 @@ test("renderer never carries stale EMA into an unpaired K-line snapshot", async 
   assert.ok(render, "controller renderer must exist");
   assert.match(render[0], /setVegasEmaCandles\?\.\(\[\],\{\s*\},false\);w\.setCandles/,
     "unpaired K-line rows must clear the previous EMA overlay before painting");
-  assert.doesNotMatch(render[0], /preserveExisting|displayedEmaKey/,
-    "the controller must not reuse EMA values from an earlier candle snapshot");
+  assert.match(render[0], /preserveEma&&sameSeries/,
+    "only the currently selected series may preserve its existing EMA overlay");
   assert.match(source, /const cachedEmaPromise=readEmaDisplayCacheForSelection\(key,\{getDB,getHotSeries\}\)/,
-    "EMA cache retrieval must start in parallel with the K-line cache read");
-  assert.match(source, /const \[cached,cachedEmaPayload\]=await Promise\.all\(\[read\(key\),cachedEmaPromise\]\)/,
-    "both cache reads must complete before the first selected-series render");
-  assert.match(source, /const displayEma=cachedEmaPayload&&sameEmaSourceRows\(candles,cachedEmaPayload\.rows,tf\)\?cachedEmaPayload\.values:null/,
-    "EMA is displayed only when its source rows match the selected K-line rows");
-  assert.doesNotMatch(source, /cachedEmaPromise\.then\(payload=>[\s\S]*?setVegasEmaCandles/,
-    "EMA cache completion must not paint independently ahead of its matching K-line series");
+    "EMA cache preparation starts independently from the K-line read");
+  assert.match(source, /const cached=await read\(key\)/,
+    "the selected K-line cache is awaited independently");
+  assert.match(source, /render\(candles,token,tf,null,false,false,sameSelectedSeries\)/,
+    "the cached K-line snapshot is painted without waiting for EMA");
+  assert.match(source, /const cachedEmaPayload=await cachedEmaPromise/,
+    "EMA cache is awaited only inside the background task");
+  assert.match(source, /sameEmaSourceRows\(candles,cachedEmaPayload\.rows,tf\)/,
+    "background EMA is accepted only when its source rows match active K-lines");
+  assert.match(source, /if\(!current\(token\)\|\|!canWork\(\)\|\|loadedKey!==key\)return/,
+    "a stale background EMA task cannot overwrite a later selection");
   assert.doesNotMatch(render[0], /!complete\|\|!emaValues/);
 });
 
@@ -211,3 +256,36 @@ test("EMA cache rows are signed and routine reads avoid redundant full-history r
     "full rebuild/reuse path must retain independent formula verification");
 });
 
+
+
+test("persistent EMA rollover advances the newly closed candle and carries it to the new open candle",()=>{
+ const tf="1H",step=3600,bucket=Math.floor(Date.now()/(step*1000))*step;
+ for(const count of [800,EMA_PERIODS.at(-1)]){
+  const previousRows=Array.from({length:count},(_,index)=>{
+   const t=bucket-step-(count-1-index)*step,c=95+index*0.13+(index%7)*0.19;
+   return {t,o:c,h:c+1,l:c-1,c,v:9};
+  });
+  const rows=[...previousRows,{t:bucket,o:230,h:231,l:229,c:230,v:9}];
+  const before=bucket*1000-1000,after=bucket*1000+1000,priorIndex=previousRows.length-2;
+  const prior=calculateEmaRows(previousRows,tf,before);
+  const priorValues=Object.fromEntries(EMA_PERIODS.map(period=>[
+   String(period),prior.get(period)[priorIndex]
+  ]));
+  const tail=buildIncrementalRealtimeEmaTail(rows,priorValues,tf,after);
+  const full=calculateEmaRows(rows,tf,after),closedIndex=rows.length-2,openIndex=rows.length-1;
+  assert.ok(tail,"rollover tail calculation must be available");
+  for(const period of EMA_PERIODS){
+   const expected=full.get(period)[closedIndex],carried=full.get(period)[openIndex];
+   if(Number.isFinite(expected)){
+    assert.ok(Math.abs(tail[String(period)]-expected)<1e-10,"EMA"+period+" closed-candle value must match full rebuild");
+    assert.ok(Math.abs(tail[String(period)]-carried)<1e-10,"EMA"+period+" open-candle value must carry the closed value");
+   }else assert.equal(tail[String(period)],null);
+  }
+ }
+});
+test("persistent EMA cache uses incremental rollover persistence when a new open Gate candle is appended",async()=>{
+ const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
+ assert.match(source,/if\(!isClosedCandle\(last,tf\)&&rows\.length===meta\.candleCount\+1&&!same\)/);
+ assert.match(source,/buildIncrementalRealtimeEmaTail\(rows,priorValues,tf\)/);
+ assert.match(source,/store\.put\(previousOutput\);store\.put\(output\)/);
+});

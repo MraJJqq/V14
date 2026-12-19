@@ -843,29 +843,30 @@ test("backfill handoff verifies EMA before exchange-boundary confirmation", asyn
 
 
 
-test("select displays K-line and EMA from one matched cache snapshot", async () => {
+test("select paints cached K-lines first and attaches EMA after independent source matching", async () => {
  const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
  const start=source.indexOf("async function select(");
  const end=source.indexOf("function suspend()",start);
  assert.ok(start>=0&&end>start,"controller select implementation must be present");
  const body=source.slice(start,end);
- const pairedRead=body.indexOf("const [cached,cachedEmaPayload]=await Promise.all([read(key),cachedEmaPromise])");
- const pairedPaint=body.indexOf("const displayCommitted=render(candles,token,tf,displayEma,false,false)");
- const backgroundDbWait=body.indexOf("await displayDBPromise");
+ const cacheRead=body.indexOf("const cached=await read(key)");
+ const firstKPaint=body.indexOf("render(candles,token,tf,null,false,false,sameSelectedSeries)");
+ const emaAwait=body.indexOf("const cachedEmaPayload=await cachedEmaPromise");
+ const backgroundPaint=body.indexOf("render(candles,token,tf,displayEma,false,true)");
  assert.match(body,/const cachedEmaPromise=readEmaDisplayCacheForSelection\(key,\{getDB,getHotSeries\}\)/);
- assert.ok(pairedRead>body.indexOf("const cachedEmaPromise="),"both caches must be read in parallel");
- assert.ok(pairedPaint>pairedRead&&backgroundDbWait>pairedPaint,
-  "the matched cache snapshot must be painted before background verification");
- assert.match(body,/sameEmaSourceRows\(candles,cachedEmaPayload\.rows,tf\)\?cachedEmaPayload\.values:null/,
-  "EMA values may be displayed only when their source rows match the selected K-line rows");
- assert.doesNotMatch(body,/cachedEmaPromise\.then\(payload=>[\s\S]*?setVegasEmaCandles/,
-  "EMA cache completion must not paint independently ahead of its matching K-line series");
- assert.doesNotMatch(body.slice(0,pairedRead),/candles=\[\]\s*;\s*loadedKey=/,
-  "selection must not clear the current chart while IndexedDB is still loading");
+ assert.ok(cacheRead>=0&&firstKPaint>cacheRead,"K-line cache is rendered immediately after its own read");
+ assert.ok(emaAwait>firstKPaint,"EMA cache is awaited only after the first K-line render");
+ assert.ok(backgroundPaint>emaAwait,"EMA is painted only after its independent cache read");
+ assert.match(body,/sameEmaSourceRows\(candles,cachedEmaPayload\.rows,tf\)/,
+  "EMA values may be displayed only when their source rows match active K-lines");
+ assert.match(body,/render\(candles,token,tf,verifiedEma,false,true\)/,
+  "background EMA attachment must preserve the user's K-line viewport");
+ assert.doesNotMatch(body,/const \[cached,cachedEmaPayload\]=await Promise\.all/,
+  "selection must not block K-line display on EMA cache latency");
  assert.match(body,/return loadedKey===key/,
   "an empty but committed target snapshot is still a successful selection");
- assert.match(body,/return render\(candles,token,tf,null,false,false\)&&loadedKey===key/,
-  "cache read failure must commit same-series or volatile fallback rows, never retain another symbol");
+ assert.match(body,/return render\(candles,token,tf,null,false,false,sameSelectedSeries\)&&loadedKey===key/,
+  "cache read failure must commit same-series or volatile fallback rows");
  assert.match(body,/cachedEmaPromise=readEmaDisplayCacheForSelection[\s\S]*?return null;/,
   "EMA cache failure must not prevent the matching K-line snapshot from being displayed");
  assert.doesNotMatch(source,/websocket-hourly-daily-aggregation|aggregateDaily\(hourlyRows/,
@@ -913,8 +914,12 @@ test("same-series EMA overlay retains its last good values by timestamp during b
  assert.ok(render,"controller render function must exist");
  assert.match(render[0],/setVegasEmaCandles\?\.\(\[\],\{\s*\},false\);w\.setCandles/,
   "an unpaired K-line repaint must clear stale EMA values before painting the new rows");
- assert.doesNotMatch(render[0],/preserveExisting/,
-  "the controller must not carry forward EMA values from a different candle snapshot");
+ assert.match(render[0],/preserveEma&&sameSeries/,
+  "EMA preservation is restricted to the same selected series");
+ assert.match(controller,/sameEmaSourceRows\(previousCandles,candles,timeframe\)/,
+  "persisted updates preserve EMA only when closed-candle inputs remain identical");
+ assert.match(controller,/sameEmaSourceRows\(previousCandles,candles,tf\)/,
+  "backfill handoff preserves EMA only when closed-candle inputs remain identical");
 });
 
 

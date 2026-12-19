@@ -1,6 +1,7 @@
 import test from "node:test";
+import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
-import { isValidCandle, findCandleGaps, findMissingRangeTimestamps, expectedLatestCandleTimestamp, hasLatestCoverage, buildPatrolPlan } from "../kline/gate-kline-controller.js";
+import { isValidCandle, findCandleGaps, findRealtimeCandleGaps, findMissingRangeTimestamps, expectedLatestCandleTimestamp, hasLatestCoverage, buildPatrolPlan } from "../kline/gate-kline-controller.js";
 import { buildGateSubscriptionPlan, websocketReconnectDelay } from "../kline/gate-websocket-subscriptions.js";
 import { shouldRunFullHistoryAudit } from "../kline/backfill/v10-backfill-system.js";
 await import("../modules/shared/instrument-catalog.js");
@@ -42,4 +43,63 @@ test("websocket reconnect delay uses capped exponential backoff",()=>{
  assert.equal(websocketReconnectDelay(0),1000);
  assert.equal(websocketReconnectDelay(1),2000);
  assert.equal(websocketReconnectDelay(20),30000);
+});
+
+
+test("Gate server clock is calibrated before subscriptions and drives closed-candle boundaries",async()=>{
+ const controller=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
+ const runtime=await readFile(new URL("../modules/v14-runtime.js",import.meta.url),"utf8");
+ const backfill=await readFile(new URL("../kline/backfill/v10-backfill-system.js",import.meta.url),"utf8");
+ assert.match(controller,/GATE_SERVER_TIME_URL="https:\/\/api\.gateio\.ws\/api\/v4\/spot\/time"/);
+ assert.match(controller,/GATE_SERVER_OFFSET=serverTime-\(before\+after\)\/2/);
+ assert.ok((controller.match(/now=Date\.now\(\)\+GATE_SERVER_OFFSET/g)||[]).length>=8,
+  "candle closure, latest coverage and EMA readiness must use Gate-adjusted time");
+ assert.match(controller,/async function initialize\(\)[\s\S]*?syncServerTime\(\)/);
+ assert.match(controller,/async function refreshServerTimeIfStale\(\)/);
+ assert.match(controller,/return Object\.freeze\(\{initialize,refreshServerTimeIfStale,select/);
+ assert.match(runtime,/await controller\.initialize\(\)[\s\S]*?startMarketSubscriptions\(\)/,
+  "Gate server time must be calibrated before the WebSocket subscription manager starts");
+ assert.match(backfill,/refreshServerTime=async\(\)=>false/);
+ assert.match(backfill,/marketDB=await openMarketDB\(\);\s*await refreshServerTime\(\)/,
+  "backfill must refresh the Gate clock before checking candle time boundaries");
+ assert.match(runtime,/refreshServerTime:\(\)=>controller\.refreshServerTimeIfStale\(\)/);
+});
+
+
+test("Gate realtime controller preserves exchange push timestamps in the local provenance clock",async()=>{
+ const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
+ const runtime=await readFile(new URL("../modules/v14-runtime.js",import.meta.url),"utf8");
+ assert.match(source,/async function ingestRealtime\(nextContract,tf,rawRows,streamMeta=\{\}\)/);
+ assert.match(source,/pushTime=Number\(streamMeta\?\.pushTime\),receivedAt=Number\.isFinite\(pushTime\)&&pushTime>0\?pushTime-GATE_SERVER_OFFSET:sourceTimestamp\(\)/);
+ assert.match(runtime,/onCandle:\(contract,tf,rows,meta\)=>\{void controller\.ingestRealtime\(contract,tf,rows,meta\)/);
+});
+
+
+test("realtime gap detection checks only the previous tail and incoming candles",()=>{
+ const base=Date.UTC(2026,11,19,0,0,0)/1000,step=900;
+ const existing=new Proxy([{t:base}],{get(target,property,receiver){
+  if(property===Symbol.iterator||property==="map"||property==="filter")throw new Error("existing history must not be scanned");
+  return Reflect.get(target,property,receiver);
+ }});
+ const gaps=findRealtimeCandleGaps(existing,[{t:base+step*3,o:10,h:11,l:9,c:10,v:1}],"15m");
+ assert.deepEqual(gaps,[{from:base+step,to:base+step*2,missingCount:2,misaligned:false}]);
+});
+
+
+test("realtime continuity checks do not normalize or merge the full cached history",async()=>{
+ const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
+ const helper=source.match(/export function findRealtimeCandleGaps\(existingRows,incomingRows,tf\)\{[\s\S]*?\n\}/);
+ assert.ok(helper,"realtime gap helper must exist");
+ assert.doesNotMatch(helper[0],/normalize\(existingRows|mergeCandleRows|findCandleGaps/,
+  "per-push gap detection must inspect only the cached tail and incoming rows");
+});
+
+
+test("realtime gap checks compare pushes with the pre-write cached tail",async()=>{
+ const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
+ const flush=source.match(/async function flushPendingWrites\(\)[\s\S]*?\n async function request/);
+ assert.ok(flush);
+ assert.match(flush[0],/previousTail=writeInfo\?\.previousNewestTimestamp==null\?\[\]:\[\{t:writeInfo\.previousNewestTimestamp\}\]/);
+ assert.match(flush[0],/findRealtimeCandleGaps\(previousTail,p\.rows,seriesTimeframe\)/,
+  "the gap check must compare incoming rows with the persisted pre-write tail, not the already-merged snapshot");
 });
