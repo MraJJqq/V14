@@ -29,7 +29,7 @@ export function createGateWebSocketSubscriptions({
  let socket=null,started=false,destroyed=false,attempt=0,nextId=1,lastPongAt=0,connectedAt=0;
  let reconnectTimer=0,pingTimer=0,watchdogTimer=0,ackTimer=0,sendTimer=0,tickerWatchTimer=0;
  let pendingAcks=new Map(),acknowledged=0,connectionGeneration=0,hasReachedReady=false,tickerAcknowledged=false;
- const lastPush=new Map(),tickerLastSeen=new Map(),tickerStaleReported=new Set(),tickerRetryTimers=new Map();
+ const lastPush=new Map(),tickerLastSeen=new Map(),tickerStaleReported=new Set(),tickerRetryAt=new Map(),tickerRetryTimers=new Map();
  function clearTimers(){
   if(reconnectTimer)clearTimeoutImpl(reconnectTimer);
   if(ackTimer)clearTimeoutImpl(ackTimer);
@@ -73,11 +73,14 @@ export function createGateWebSocketSubscriptions({
   const now=Date.now();
   for(const contract of tickerContracts){
    const last=tickerLastSeen.get(contract)||connectedAt;
-   if(now-last<TICKER_STALE_MS||tickerStaleReported.has(contract))continue;
-   tickerStaleReported.add(contract);
-   onState({status:"websocket-ticker-stale",contract,ageMs:now-last});
-   try{onTickerStale(contract)}catch(error){onState({status:"websocket-ticker-stale-callback-failed",contract,error:String(error?.message||error)})}
-   resubscribeTicker(contract);
+   if(now-last<TICKER_STALE_MS)continue;
+   if(!tickerStaleReported.has(contract)){
+    tickerStaleReported.add(contract);
+    onState({status:"websocket-ticker-stale",contract,ageMs:now-last});
+    try{onTickerStale(contract)}catch(error){onState({status:"websocket-ticker-stale-callback-failed",contract,error:String(error?.message||error)})}
+   }
+   const retryAt=tickerRetryAt.get(contract)||0;
+   if(now>=retryAt){resubscribeTicker(contract);tickerRetryAt.set(contract,now+60000)}
   }
  }
  function connect(){
@@ -89,7 +92,7 @@ export function createGateWebSocketSubscriptions({
   ws.onopen=()=>{
    if(socket!==ws||!started)return;
    connectedAt=Date.now();lastPongAt=connectedAt;pendingAcks.clear();acknowledged=0;tickerAcknowledged=false;
-   tickerLastSeen.clear();tickerStaleReported.clear();
+   tickerLastSeen.clear();tickerStaleReported.clear();tickerRetryAt.clear();
    for(const contract of tickerContracts)tickerLastSeen.set(contract,connectedAt);
    const tickerId=nextId++;pendingAcks.set(tickerId,{kind:"ticker"});
    if(!send({id:tickerId,time:Math.floor(Date.now()/1000),channel:TICKER_CHANNEL,event:"subscribe",payload:tickerContracts})){try{ws.close()}catch(_){}return}
@@ -136,8 +139,8 @@ export function createGateWebSocketSubscriptions({
      const contract=String(row?.contract||"");if(!tickerContractSet.has(contract))continue;
      const pushTime=Number(row.t)||Number(message.time_ms)||Number(message.time)*1000||Date.now(),key=contract+"|ticker",previous=lastPush.get(key)||0;
      if(pushTime<previous)continue;
-     lastPush.set(key,pushTime);tickerLastSeen.set(contract,Date.now());tickerStaleReported.delete(contract);
-     try{onTicker(contract,row,{pushTime})}catch(error){onState({status:"websocket-ticker-callback-failed",contract,error:String(error?.message||error)})}
+     lastPush.set(key,pushTime);tickerLastSeen.set(contract,Date.now());tickerStaleReported.delete(contract);tickerRetryAt.delete(contract);
+     try{onTicker(contract,row,{pushTime});onState({status:"websocket-ticker-update",contract})}catch(error){onState({status:"websocket-ticker-callback-failed",contract,error:String(error?.message||error)})}
     }
     return;
    }
