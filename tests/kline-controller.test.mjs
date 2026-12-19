@@ -939,7 +939,7 @@ test("websocket reconnect calibrates latest data and routes detected gaps to tar
   assert.match(controller, /interval=\"\+interval\+\"&limit=3/);
   assert.doesNotMatch(controller, /refreshNativeDaily|aggregate2H|twoHour|timeframe==="D"|timeframe==="2H"/);
   assert.match(controller, /resyncLatest,resume,suspend/);
-  assert.match(runtime, /onResync:\(\)=>\{void controller\.resyncLatest\(\);void refreshCardQuotes\(\)\}/);
+  assert.match(runtime, /onResync:\(\)=>\{void maintenance\.run\("reconnect"\);void refreshCardQuotes\(\)\}/);
   assert.match(subscriptions, /if\(reconnected\)\{try\{onResync\(/);
   const reconnect=controller.slice(controller.indexOf("async function resyncLatest"), controller.indexOf("async function ingestRealtime"));
   assert.doesNotMatch(reconnect,/reconcileBackfillUpdate|requestRepair|fetchRange|backfill\./,
