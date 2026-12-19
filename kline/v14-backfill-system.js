@@ -1,0 +1,101 @@
+import { GATE_TIMEFRAMES } from "./gate-kline-controller.js";
+const DB_NAME="vegas-v14-backfill-tasks",DB_VERSION=1,STORE="tasks",LIFECYCLE_KEY="vegas-v14-backfill-lifecycle";
+const keyOf=(contract,timeframe)=>"gate-usdt:"+contract+":"+timeframe;
+const waitMs=attempt=>Math.min(300000,15000*2**Math.min(5,Math.max(0,attempt-1)));
+export function createV14BackfillSystem({controller,instruments=[],isHidden=()=>false,onState=()=>{}}={}){
+ if(!controller||!Array.isArray(instruments))throw new TypeError("V14 backfill requires a controller and instrument list");
+ let dbPromise=null,paused=true,stopped=false,running=false,runPromise=null,retryTimer=null;
+ const emit=state=>{try{onState(state)}catch{}};
+ function openDB(){
+  if(dbPromise)return dbPromise;
+  dbPromise=new Promise((resolve,reject)=>{
+   if(!("indexedDB" in globalThis)){reject(new Error("IndexedDB unavailable for V14 backfill task persistence"));return;}
+   const request=indexedDB.open(DB_NAME,DB_VERSION);
+   request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains(STORE))request.result.createObjectStore(STORE,{keyPath:"id"});};
+   request.onsuccess=()=>{request.result.onversionchange=()=>request.result.close();resolve(request.result);};
+   request.onerror=()=>reject(request.error||new Error("V14 backfill database open failed"));
+   request.onblocked=()=>reject(new Error("V14 backfill database upgrade blocked"));
+  }).catch(error=>{dbPromise=null;throw error;});
+  return dbPromise;
+ }
+ async function readAll(){
+  const d=await openDB();
+  return new Promise((resolve,reject)=>{const request=d.transaction(STORE,"readonly").objectStore(STORE).getAll();request.onsuccess=()=>resolve(request.result||[]);request.onerror=()=>reject(request.error);});
+ }
+ async function writeTask(task){
+  const d=await openDB();
+  return new Promise((resolve,reject)=>{const tx=d.transaction(STORE,"readwrite");tx.objectStore(STORE).put({...task,updatedAt:Date.now()});tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(tx.error||new Error("V14 backfill task write failed"));});
+ }
+ async function ensureTasks(){
+  const previous=new Map((await readAll()).map(task=>[task.id,task]));
+  for(const instrument of instruments)for(const timeframe of GATE_TIMEFRAMES){
+   const id=keyOf(instrument.gateContract||instrument.contract,timeframe),old=previous.get(id);
+   const complete=await controller.isSeriesComplete(instrument,timeframe).catch(()=>false);
+   if(complete){if(old?.status!=="completed")await writeTask({id,symbol:instrument.symbol,contract:instrument.gateContract||instrument.contract,timeframe,status:"completed",attempt:0,nextRetryAt:0,lastError:null});}
+   else if(!old||old.status==="completed"||old.status==="running")await writeTask({id,symbol:instrument.symbol,contract:instrument.gateContract||instrument.contract,timeframe,status:"pending",attempt:0,nextRetryAt:0,lastError:null});
+  }
+ }
+ function readLifecycleMarker(){try{return JSON.parse(localStorage.getItem(LIFECYCLE_KEY)||"null")}catch{return null}}
+ function writeLifecycleMarker(value){try{localStorage.setItem(LIFECYCLE_KEY,JSON.stringify(value))}catch{}}
+ async function recoverInterruptedLifecycle(){
+  const marker=readLifecycleMarker();
+  if(!marker||!Number.isFinite(marker.backgroundAt))return false;
+  const tasks=await readAll();
+  for(const task of tasks)if(task.status==="completed")await writeTask({...task,status:"pending",attempt:0,nextRetryAt:0,lastError:null});
+  writeLifecycleMarker({...marker,backgroundAt:null,foregroundAt:Date.now()});
+  emit({status:"backfill-resume-window",from:marker.backgroundAt,to:Date.now(),requeued:tasks.filter(task=>task.status==="completed").length});
+  return true;
+ }
+ function clearRetry(){if(retryTimer!==null){clearTimeout(retryTimer);retryTimer=null;}}
+ function scheduleRetry(at){
+  clearRetry();if(paused||stopped||isHidden())return;
+  retryTimer=setTimeout(()=>{retryTimer=null;void runQueue();},Math.max(0,at-Date.now()));
+ }
+ async function runQueue(){
+  if(running)return runPromise;
+  if(paused||stopped||isHidden())return false;
+  running=true;
+  runPromise=(async()=>{
+   while(!paused&&!stopped&&!isHidden()){
+    const tasks=await readAll(),pending=tasks.filter(task=>task.status!=="completed").sort((a,b)=>(a.nextRetryAt||0)-(b.nextRetryAt||0)||String(a.id).localeCompare(String(b.id)));
+    if(!pending.length){emit({status:"backfill-complete",total:tasks.length,completed:tasks.length});return true;}
+    const now=Date.now(),task=pending.find(item=>(item.nextRetryAt||0)<=now);
+    if(!task){scheduleRetry(Math.min(...pending.map(item=>item.nextRetryAt||now)));return false;}
+    const instrument=instruments.find(item=>item.symbol===task.symbol);
+    if(!instrument){await writeTask({...task,status:"failed",lastError:"instrument-not-found",nextRetryAt:now+300000});continue;}
+    await writeTask({...task,status:"running",startedAt:now});
+    emit({status:"backfill-series-started",symbol:task.symbol,timeframe:task.timeframe});
+    try{
+     await controller.repairSeries(instrument,task.timeframe,{managed:true});
+     const complete=await controller.isSeriesComplete(instrument,task.timeframe);
+     if(!complete)throw new Error("series completion proof not persisted");
+     await writeTask({...task,status:"completed",attempt:0,nextRetryAt:0,lastError:null,completedAt:Date.now()});
+     emit({status:"backfill-series-completed",symbol:task.symbol,timeframe:task.timeframe});
+    }catch(error){
+     const attempt=(Number(task.attempt)||0)+1,nextRetryAt=Date.now()+waitMs(attempt);
+     await writeTask({...task,status:"pending",attempt,nextRetryAt,lastError:String(error?.message||error)});
+     emit({status:"backfill-series-retry",symbol:task.symbol,timeframe:task.timeframe,attempt,nextRetryAt,error:String(error?.message||error)});
+    }
+   }
+   return false;
+  })().finally(()=>{running=false;runPromise=null;});
+  return runPromise;
+ }
+ async function start(){
+  if(stopped||isHidden())return false;
+  paused=false;await ensureTasks();await recoverInterruptedLifecycle();return runQueue();
+ }
+ function suspend(){if(stopped)return;paused=true;clearRetry();const marker=readLifecycleMarker()||{};writeLifecycleMarker({...marker,backgroundAt:Number.isFinite(marker.backgroundAt)?marker.backgroundAt:Date.now(),backgroundRecordedAt:Date.now()});emit({status:"backfill-paused"});}
+ async function resume(){if(stopped||isHidden())return false;paused=false;await recoverInterruptedLifecycle();return runQueue();}
+ async function requestRepair(symbol,timeframe){
+  const instrument=instruments.find(item=>item.symbol===symbol);
+  if(!instrument||!GATE_TIMEFRAMES.includes(timeframe))throw new TypeError("Unsupported V14 backfill target");
+  const id=keyOf(instrument.gateContract||instrument.contract,timeframe);
+  const old=(await readAll()).find(task=>task.id===id)||{};
+  await writeTask({...old,id,symbol,contract:instrument.gateContract||instrument.contract,timeframe,status:"pending",attempt:0,nextRetryAt:0,lastError:null});
+  if(!paused)void runQueue();
+ }
+ async function exportDiagnostics(){const tasks=await readAll(),counts={pending:0,running:0,completed:0,failed:0};for(const task of tasks)counts[task.status]=(counts[task.status]||0)+1;return {database:DB_NAME,total:tasks.length,counts,tasks};}
+ function destroy(){if(stopped)return;if(!paused){const marker=readLifecycleMarker()||{};writeLifecycleMarker({...marker,backgroundAt:Number.isFinite(marker.backgroundAt)?marker.backgroundAt:Date.now(),backgroundRecordedAt:Date.now()});}stopped=true;paused=true;clearRetry();if(dbPromise)void dbPromise.then(d=>d.close()).catch(()=>{});}
+ return Object.freeze({start,suspend,resume,requestRepair,exportDiagnostics,destroy,get state(){return Object.freeze({running,paused,stopped,retryPending:retryTimer!==null});}});
+}

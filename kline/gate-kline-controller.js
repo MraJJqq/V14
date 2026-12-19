@@ -1,4 +1,7 @@
 import { EMA_DEFS, calculateVegasEma, emaSourceSignature, advanceEmaValue, seedEmaValue } from "./ema-engine.js";
+import { requestGateJSON } from "./gate-request-scheduler.js";
+import { withKlineSeriesLock } from "./series-coordinator.js";
+import { isValidHistoryBoundaryProof } from "./history-boundary-proof.js";
 
 const API="https://api.gateio.ws";
 const WS_INTERVALS=Object.freeze({"15m":"15m","30m":"30m","1H":"1h","4H":"4h","8H":"8h"});
@@ -80,20 +83,25 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
  function invalidateHotCaches(key){hotSeriesCache.delete(key);hotMetaCache.delete(key);try{hotCacheChannel?.postMessage({key})}catch(_){}}
  const emit=(status,extra={})=>{try{onState({status,...extra})}catch(error){console.warn("[V13 Gate state]",error)}};
  const db=()=>{if(dbPromise)return dbPromise;dbPromise=new Promise((resolve,reject)=>{const request=indexedDB.open("vegas-v14-gate-cache",2);request.onupgradeneeded=()=>{const d=request.result;if(!d.objectStoreNames.contains("candles")){const s=d.createObjectStore("candles",{keyPath:["key","t"]});s.createIndex("series","key",{unique:false});}if(!d.objectStoreNames.contains("meta"))d.createObjectStore("meta",{keyPath:"key"});if(!d.objectStoreNames.contains("ema"))d.createObjectStore("ema",{keyPath:"key"});};request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});return dbPromise;};
- async function request(path,params={},signal){
+ async function request(path,params={},signal,priority="history"){
   diagnostics.restRequests++;
   const url=new URL(API+path);for(const [key,value] of Object.entries(params))if(value!==undefined&&value!==null)url.searchParams.set(key,String(value));
-  const response=await fetch(url,{cache:"no-store",signal,headers:{Accept:"application/json"}});
-  if(!response.ok)throw new Error("Gate HTTP "+response.status);
-  const json=await response.json();if(!Array.isArray(json))throw new Error("Gate API payload invalid");
-  return json;
+  const tf=Object.keys(WS_INTERVALS).find(label=>WS_INTERVALS[label]===params.interval);
+  const key=params.contract&&tf?seriesKey(params.contract,tf):null;
+  const result=await requestGateJSON(url.toString(),{signal,priority,seriesKey:key,shouldContinue:()=>!destroyed&&!isHidden()});
+  if(!Array.isArray(result.rows))throw new Error("Gate API payload invalid");
+  return result.rows;
  }
- async function retry(fn,attempts=4){let error;for(let i=0;i<attempts;i++){try{return await fn();}catch(e){error=e;if(i===attempts-1)break;await delay(Math.min(8000,500*2**i));}}throw error;}
+ async function retry(fn,attempts=1){let error;for(let i=0;i<attempts;i++){try{return await fn();}catch(e){error=e;if(i===attempts-1)break;await delay(Math.min(8000,500*2**i));}}throw error;}
  async function syncServerTime(){lastServerSyncAttemptAt=Date.now();const before=Date.now(),response=await fetch(API+"/api/v4/spot/time",{cache:"no-store"});if(!response.ok)throw new Error("Gate server time HTTP "+response.status);const json=await response.json(),raw=Number(json.server_time),time=raw>1e12?raw:raw*1000,after=Date.now();if(!Number.isFinite(time))throw new Error("Gate server time invalid");serverOffset=time-(before+after)/2;lastServerSyncAt=after;return serverOffset;}
  async function refreshServerTimeIfStale(){const now=Date.now();if(now-lastServerSyncAt>30*60*1000&&now-lastServerSyncAttemptAt>5*60*1000)await retry(syncServerTime);}
  async function readSeries(key){
   const hot=getHotSeries(key);if(hot)return hot;
   const d=await db();return new Promise((resolve,reject)=>{const r=d.transaction("candles","readonly").objectStore("candles").index("series").getAll(IDBKeyRange.only(key));r.onsuccess=()=>{const rows=r.result.map(({t,o,h,l,c,v,q})=>({t,o,h,l,c,v,q})).sort((a,b)=>a.t-b.t);setHotSeries(key,rows);resolve(rows)};r.onerror=()=>reject(r.error);});
+ }
+ async function countSeriesRows(key){
+  const d=await db();
+  return new Promise((resolve,reject)=>{const request=d.transaction("candles","readonly").objectStore("candles").index("series").count(IDBKeyRange.only(key));request.onsuccess=()=>resolve(request.result||0);request.onerror=()=>reject(request.error);});
  }
  async function readMeta(key){
   const hot=getHotMeta(key);if(hot!==undefined)return hot;
@@ -189,35 +197,59 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   void prepareEmaDisplay(key,rows,tf,token,revision,symbol,contract).catch(error=>emit("ema-cache-background-failed",{symbol,timeframe:tf,error:String(error)}));
   return true;
  }
- async function fetchLatest(contract,tf){return (await request("/api/v4/futures/usdt/candlesticks",{contract,interval:WS_INTERVALS[tf],limit:PAGE})).map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);}
+ async function fetchLatest(contract,tf){return (await request("/api/v4/futures/usdt/candlesticks",{contract,interval:WS_INTERVALS[tf],limit:PAGE},undefined,"latest")).map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);}
  async function fetchHistory(contract,tf,start,end){
   const from=Math.floor(align(start,tf)/1000),to=Math.floor(align(end,tf)/1000);
   if(to<=from)return [];
   return (await request("/api/v4/futures/usdt/candlesticks",{contract,interval:WS_INTERVALS[tf],from,to})).map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);
  }
- async function repairSeries(instrument,tf,{forceHistory=false}={}){
+ async function probeHistoryBoundary(contract,tf,key,oldest,meta){
+  const step=TF[tf],span=100*step,firstFrom=Math.max(0,oldest-span),firstTo=oldest-1;
+  const secondTo=firstFrom-1,secondFrom=Math.max(0,secondTo-span+1);
+  const first=firstTo>=firstFrom?await retry(()=>fetchHistory(contract,tf,firstFrom*1000,firstTo*1000)):[];
+  const second=secondTo>=secondFrom?await retry(()=>fetchHistory(contract,tf,secondFrom*1000,secondTo*1000)):[];
+  const recovered=merge(first,second);
+  if(recovered.length)return {rows:recovered};
+  const probeWindows=[{from:firstFrom,to:firstTo},{from:secondFrom,to:secondTo}],previous=meta?.historyBoundaryCandidate,now=Date.now();
+  const same=previous?.seriesKey===key&&previous?.timeframe===tf&&previous?.oldestTimestamp===oldest&&Array.isArray(previous.probeWindows)&&previous.probeWindows.length===2&&previous.probeWindows.every((window,index)=>window.from===probeWindows[index].from&&window.to===probeWindows[index].to);
+  if(same&&Number.isFinite(previous.firstCheckedAt)&&now-previous.firstCheckedAt>=30000)return {proof:{version:2,seriesKey:key,timeframe:tf,oldestTimestamp:oldest,method:"gate-api-empty-multi-window-confirmed",firstVerifiedAt:previous.firstCheckedAt,verifiedAt:now,confirmationRounds:2,probeWindows,emptyWindows:2},status:"gate-api-empty-multi-window-confirmed"};
+  return {candidate:{version:1,seriesKey:key,timeframe:tf,oldestTimestamp:oldest,firstCheckedAt:same?previous.firstCheckedAt:now,probeWindows},pending:true};
+ }
+ async function repairSeries(instrument,tf,{forceHistory=false,managed=false}={}){
   if(destroyed)throw new Error("controller destroyed");const key=seriesKey(contractOf(instrument),tf);
   if(repairing.has(key))return repairing.get(key);
-  const job=(async()=>{
+  const job=withKlineSeriesLock(key,async()=>{
    const requestSelectionToken=selectionToken;await refreshServerTimeIfStale();const requestStartedAt=Date.now()+serverOffset;diagnostics.repairs++;
    let rows=await readSeries(key),meta=await readMeta(key);
    const latest=await retry(()=>fetchLatest(contractOf(instrument),tf));
    rows=merge(rows,latest);if(latest.length){await writeRows(key,latest,"rest-latest",requestStartedAt);rows=await readSeries(key);lastBySeries.set(key,rows.at(-1)?.t??0);}
-   if(current.symbol===instrument.symbol&&current.contract===contractOf(instrument)&&current.timeframe===tf){const liveMeta=await readMeta(key),liveCheck=integrity(rows,tf,Date.now()+serverOffset);await applyView(rows,liveMeta,Boolean(liveMeta?.historyBoundaryReached&&liveCheck.ok),requestSelectionToken,instrument.symbol,contractOf(instrument),tf);}
-   let pageCount=0,historyBoundaryReached=meta?.historyBoundaryReached===true&&!forceHistory;
+   if(current.symbol===instrument.symbol&&current.contract===contractOf(instrument)&&current.timeframe===tf){const liveMeta=await readMeta(key),liveCheck=integrity(rows,tf,Date.now()+serverOffset);await applyView(rows,liveMeta,Boolean(liveMeta?.historyBoundaryReached&&liveCheck.ok&&isValidHistoryBoundaryProof(liveMeta.historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:rows[0]?.t??null,status:liveMeta.historyBoundaryStatus})),requestSelectionToken,instrument.symbol,contractOf(instrument),tf);}
+   let pageCount=0,historyBoundaryProof=meta?.historyBoundaryProof||null,historyBoundaryStatus=meta?.historyBoundaryStatus||null,boundaryCandidate=meta?.historyBoundaryCandidate||null,boundaryPending=false;
+   let historyBoundaryReached=meta?.historyBoundaryReached===true&&isValidHistoryBoundaryProof(historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:rows[0]?.t??null,status:historyBoundaryStatus})&&!forceHistory;
+   if(forceHistory){historyBoundaryProof=null;historyBoundaryStatus=null;boundaryCandidate=null;}
    let cursor=rows[0]?.t??Math.floor((Date.now()+serverOffset)/1000);
    if(!historyBoundaryReached){
     while(cursor>0&&pageCount<MAX_PAGES&&!isHidden()&&!destroyed){
      const start=Math.max(0,cursor*1000-historyWindow(tf)),page=await retry(()=>fetchHistory(contractOf(instrument),tf,start,cursor*1000));
      pageCount++;diagnostics.historyPages++;
-     if(!page.length){historyBoundaryReached=true;break;}
+     if(!page.length){
+      const probe=await probeHistoryBoundary(contractOf(instrument),tf,key,cursor,meta);
+      if(probe.rows?.length){rows=merge(rows,probe.rows);cursor=rows[0].t;boundaryCandidate=null;meta={...meta,historyBoundaryCandidate:null};continue;}
+      if(probe.proof){historyBoundaryReached=true;historyBoundaryProof=probe.proof;historyBoundaryStatus=probe.status;boundaryCandidate=null;break;}
+      boundaryCandidate=probe.candidate;boundaryPending=true;break;
+     }
      const older=page.filter(row=>row.t<cursor);
      if(!older.length){throw new Error("Gate 历史分页游标没有向前推进");}
      rows=merge(rows,older);cursor=older[0].t;
-     if(start===0||(page.length<PAGE&&page[0].t*1000>start+TF[tf]*1000)){historyBoundaryReached=true;break;}
+     if(page.length<PAGE&&page[0].t*1000>start+TF[tf]*1000){
+      const probe=await probeHistoryBoundary(contractOf(instrument),tf,key,cursor,meta);
+      if(probe.rows?.length){rows=merge(rows,probe.rows);cursor=rows[0].t;boundaryCandidate=null;meta={...meta,historyBoundaryCandidate:null};continue;}
+      if(probe.proof){historyBoundaryReached=true;historyBoundaryProof=probe.proof;historyBoundaryStatus=probe.status;boundaryCandidate=null;break;}
+      boundaryCandidate=probe.candidate;boundaryPending=true;break;
+     }
      await delay(80);
     }
-    if(cursor<=0)historyBoundaryReached=true;
+    
     if(pageCount>=MAX_PAGES&&!historyBoundaryReached)throw new Error("历史分页达到安全上限，未确认最早边界");
    }
    const missing=gaps(rows,tf);
@@ -234,14 +266,14 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
    await writeRows(key,rows,"rest-repair",requestStartedAt);
    rows=await readSeries(key);lastBySeries.set(key,rows.at(-1)?.t??0);
    const result=integrity(rows,tf,Date.now()+serverOffset);
-   const complete=result.ok&&historyBoundaryReached;
+   const complete=result.ok&&historyBoundaryReached&&isValidHistoryBoundaryProof(historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:rows[0]?.t??null,status:historyBoundaryStatus});
    const closed=closedRows(rows,tf,Date.now()+serverOffset);
-   await writeMeta(key,{complete,historyBoundaryReached,historyBarsAvailable:rows.length,closedCount:closed.length,emaReady:closed.length>=676,checkedAt:Date.now(),gapCount:result.gaps.length,misalignedCount:result.misaligned,latest:result.latest,expected:result.expected,lag:result.lag,pages:pageCount,integrityPending:false});
-   if(!complete)throw new Error("完整性未通过：gap="+result.gaps.length+" misaligned="+result.misaligned+" lag="+result.lag+" pages="+pageCount+" historyBoundary="+historyBoundaryReached);
+   await writeMeta(key,{complete,historyBoundaryReached:complete,historyBoundaryProof:complete?historyBoundaryProof:null,historyBoundaryStatus:complete?historyBoundaryStatus:"not-yet-confirmed",historyBoundaryCandidate:boundaryCandidate,candleCount:rows.length,oldestTimestamp:rows[0]?.t??null,newestTimestamp:rows.at(-1)?.t??null,historyBarsAvailable:rows.length,closedCount:closed.length,emaReady:closed.length>=676,checkedAt:Date.now(),gapCount:result.gaps.length,misalignedCount:result.misaligned,latest:result.latest,expected:result.expected,lag:result.lag,pages:pageCount,integrityPending:false});
+   if(!complete)throw new Error("完整性未通过：gap="+result.gaps.length+" misaligned="+result.misaligned+" lag="+result.lag+" pages="+pageCount+" historyBoundary="+historyBoundaryReached+(boundaryPending?"（历史边界等待第二轮确认）":""));
    const retryTimer=retryTimers.get(key);if(retryTimer){clearTimeout(retryTimer);retryTimers.delete(key);}retryAttempts.delete(key);
    if(current.symbol===instrument.symbol&&current.contract===contractOf(instrument)&&current.timeframe===tf){await applyView(rows,await readMeta(key),true,requestSelectionToken,instrument.symbol,contractOf(instrument),tf);emit("series-complete",{symbol:instrument.symbol,timeframe:tf,count:rows.length,historyBoundaryReached});}
    return rows;
-  })().catch(error=>{diagnostics.repairFailures++;emit("repair-failed",{symbol:instrument.symbol,timeframe:tf,error:String(error)});scheduleRepairRetry(instrument,tf);throw error;}).finally(()=>repairing.delete(key));
+  }).catch(error=>{diagnostics.repairFailures++;emit("repair-failed",{symbol:instrument.symbol,timeframe:tf,error:String(error)});if(!managed)scheduleRepairRetry(instrument,tf);throw error;}).finally(()=>repairing.delete(key));
   repairing.set(key,job);return job;
  }
  async function select(symbol,contract,tf){
@@ -249,14 +281,14 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   const token=++selectionToken;current={symbol,contract,timeframe:tf};const key=seriesKey(contract,tf);
   try{
    const [cached,meta]=await Promise.all([readSeries(key),readMeta(key)]);if(token!==selectionToken)return false;
-   const quick=integrity(cached,tf,Date.now()+serverOffset),verified=Boolean(meta?.historyBoundaryReached&&quick.ok);
+   const quick=integrity(cached,tf,Date.now()+serverOffset),verified=Boolean(meta?.historyBoundaryReached&&quick.ok&&isValidHistoryBoundaryProof(meta.historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:cached[0]?.t??null,status:meta.historyBoundaryStatus}));
    await applyView(cached,meta,verified,token,symbol,contract,tf);if(token!==selectionToken)return false;emit("cache-shown",{symbol,timeframe:tf,count:cached.length,verified});
    void repairSeries(instrument,tf).then(async rows=>{
     if(token!==selectionToken||current.symbol!==symbol||current.contract!==contract||current.timeframe!==tf)return;
-    const latestMeta=await readMeta(key);await applyView(rows,latestMeta,Boolean(latestMeta?.historyBoundaryReached),token,symbol,contract,tf);
+    const latestMeta=await readMeta(key);await applyView(rows,latestMeta,Boolean(latestMeta?.historyBoundaryReached&&isValidHistoryBoundaryProof(latestMeta.historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:rows[0]?.t??null,status:latestMeta.historyBoundaryStatus})),token,symbol,contract,tf);
    }).catch(error=>{if(token===selectionToken)emit("selection-repair-pending",{symbol,timeframe:tf,error:String(error)});});
    return true;
-  }catch(error){if(token===selectionToken){const rows=await readSeries(key).catch(()=>[]);const meta=await readMeta(key).catch(()=>null);const quick=integrity(rows,tf,Date.now()+serverOffset),cachedVerified=Boolean(meta?.historyBoundaryReached&&quick.ok);await applyView(rows,meta,cachedVerified,token,symbol,contract,tf);emit("selection-failed",{symbol,timeframe:tf,error:String(error)});}return false;}
+  }catch(error){if(token===selectionToken){const rows=await readSeries(key).catch(()=>[]);const meta=await readMeta(key).catch(()=>null);const quick=integrity(rows,tf,Date.now()+serverOffset),cachedVerified=Boolean(meta?.historyBoundaryReached&&quick.ok&&isValidHistoryBoundaryProof(meta.historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:rows[0]?.t??null,status:meta.historyBoundaryStatus}));await applyView(rows,meta,cachedVerified,token,symbol,contract,tf);emit("selection-failed",{symbol,timeframe:tf,error:String(error)});}return false;}
  }
  async function ingestRealtimeNow(contract,tf,incoming,streamMeta={}){
   if(destroyed||!LABELS.includes(tf)||!Array.isArray(incoming)||!incoming.length)return;
@@ -309,15 +341,39 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   ingestQueues.set(key,job);
   return job.finally(()=>{if(ingestQueues.get(key)===job)ingestQueues.delete(key);});
  }
- async function resyncLatest(){const item=instruments.find(x=>x.symbol===current.symbol);if(item&&current.timeframe)return repairSeries(item,current.timeframe);}
+ async function resyncLatest(){
+  const item=instruments.find(x=>x.symbol===current.symbol),tf=current.timeframe;
+  if(!item||!tf||destroyed)return null;
+  const key=seriesKey(contractOf(item),tf),token=selectionToken;
+  await refreshServerTimeIfStale();
+  const requestStartedAt=Date.now()+serverOffset;
+  const latest=await retry(()=>fetchLatest(contractOf(item),tf));
+  if(latest.length)await writeRows(key,latest,"rest-resync-latest",requestStartedAt);
+  const rows=await readSeries(key),meta=await readMeta(key);
+  lastBySeries.set(key,rows.at(-1)?.t??0);
+  const check=integrity(rows,tf,Date.now()+serverOffset);
+  const proofValid=Boolean(meta?.historyBoundaryReached&&isValidHistoryBoundaryProof(meta.historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:rows[0]?.t??null,status:meta.historyBoundaryStatus}));
+  if(token===selectionToken&&current.symbol===item.symbol&&current.contract===contractOf(item)&&current.timeframe===tf){
+   await applyView(rows,meta,proofValid&&check.ok,token,item.symbol,contractOf(item),tf);
+  }
+  const needsRepair=!check.ok||!proofValid;
+  if(needsRepair)emit("latest-resync-repair-needed",{symbol:item.symbol,timeframe:tf,gaps:check.gaps.length,misaligned:check.misaligned,latest:check.latest,expected:check.expected,historyProof:proofValid});
+  return {symbol:item.symbol,timeframe:tf,needsRepair,count:rows.length};
+ }
  function repairUniverse(options={skipActive:true,instruments}){
   if(universeRepairPromise){if(options.skipActive===false)universeRepairAgain=options;return universeRepairPromise;}
   const job=(async()=>{let next=options;do{for(const item of next.instruments||instruments){for(const tf of LABELS){if(destroyed||isHidden())return;if(next.skipActive!==false&&item.symbol===current.symbol&&tf===current.timeframe)continue;try{await repairSeries(item,tf);}catch(error){console.warn("[V13 Gate background repair]",item.symbol,tf,error);}await delay(120);}}next=universeRepairAgain;universeRepairAgain=null;}while(next&&!destroyed&&!isHidden());})().finally(()=>{if(universeRepairPromise===job)universeRepairPromise=null;});
   universeRepairPromise=job;return job;
  }
  async function exportDiagnostics(){const entries=[];for(const item of instruments)for(const tf of LABELS){const key=seriesKey(contractOf(item),tf),[rows,meta]=await Promise.all([readSeries(key),readMeta(key)]);entries.push({symbol:item.symbol,contract:contractOf(item),timeframe:tf,count:rows.length,integrity:integrity(rows,tf,Date.now()+serverOffset),meta});}return {source:"Gate USDT-FUTURES",serverOffset,diagnostics,series:entries};}
+ async function isSeriesComplete(instrument,tf){
+  if(!LABELS.includes(tf))return false;
+  const key=seriesKey(contractOf(instrument),tf),[meta,count]=await Promise.all([readMeta(key),countSeriesRows(key)]);
+  return count>0&&meta?.complete===true&&meta?.historyBoundaryReached===true&&meta.candleCount===count&&
+   isValidHistoryBoundaryProof(meta.historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:meta.oldestTimestamp,status:meta.historyBoundaryStatus});
+ }
  async function initialize(){try{await syncServerTime();initialized=true;return true;}catch(error){initialized=true;emit("server-time-unavailable",{error:String(error)});return false;}}
  function destroy(){destroyed=true;selectionToken++;for(const timer of retryTimers.values())clearTimeout(timer);retryTimers.clear();for(const job of repairing.values())void job.catch(()=>{});hotCacheChannel?.close();hotSeriesCache.clear();hotMetaCache.clear();hotEmaCache.clear();}
- return Object.freeze({initialize,select,ingestRealtime,resyncLatest,repairUniverse,repairSeries,exportDiagnostics,destroy,get state(){return Object.freeze({...current,serverOffset,rows:activeRows.length,verified:activeVerified});},get serverOffset(){return serverOffset;},get maintenanceState(){const running=repairing.size>0||ingestQueues.size>0||Boolean(universeRepairPromise);return Object.freeze({known:true,backfillRunning:!initialized||running,backfillRetryPending:retryTimers.size>0,maintenanceRunning:running,maintenancePending:false,maintenanceSuspended:isHidden(),destroyed});}});
+ return Object.freeze({initialize,select,ingestRealtime,resyncLatest,repairUniverse,repairSeries,isSeriesComplete,exportDiagnostics,destroy,get state(){return Object.freeze({...current,serverOffset,rows:activeRows.length,verified:activeVerified});},get serverOffset(){return serverOffset;},get maintenanceState(){const running=repairing.size>0||ingestQueues.size>0||Boolean(universeRepairPromise);return Object.freeze({known:true,backfillRunning:!initialized||running,backfillRetryPending:retryTimers.size>0,maintenanceRunning:running,maintenancePending:false,maintenanceSuspended:isHidden(),destroyed});}});
 }
 export { LABELS as GATE_TIMEFRAMES, WS_INTERVALS as GATE_WS_INTERVALS, TF as GATE_TIMEFRAME_SECONDS, seriesKey as gateSeriesKey, normalize as normalizeGateCandle, gaps as findGateCandleGaps, aligned as countMisalignedGateCandles, expected as expectedGateCandleStart, align as alignGateCandleBoundary, integrity as checkGateSeriesIntegrity, closedRows as getClosedGateCandles, emaArrays as buildGateEmaArrays };
