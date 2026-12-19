@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { EMA_PERIODS, calculateVegasEma, seedEmaValue, advanceEmaValue } from "../kline/ema-engine.js";
-import { closedEmaSourceSignature, isEmaCacheMetadataCompatible, isEmaLocalSourceReady, expectedLatestCandleTimestamp, calculateEmaRows, buildIncrementalRealtimeEmaValues } from "../kline/gate-kline-controller.js";
+import { closedEmaSourceSignature, isEmaCacheMetadataCompatible, isEmaLocalSourceReady, expectedLatestCandleTimestamp, calculateEmaRows, buildIncrementalRealtimeEmaValues, buildIncrementalRealtimeEmaTail } from "../kline/gate-kline-controller.js";
 
 
 test("EMA cache remains reusable while only the in-progress candle changes", () => {
@@ -256,3 +256,36 @@ test("EMA cache rows are signed and routine reads avoid redundant full-history r
     "full rebuild/reuse path must retain independent formula verification");
 });
 
+
+
+test("persistent EMA rollover advances the newly closed candle and carries it to the new open candle",()=>{
+ const tf="1H",step=3600,bucket=Math.floor(Date.now()/(step*1000))*step;
+ for(const count of [800,EMA_PERIODS.at(-1)]){
+  const previousRows=Array.from({length:count},(_,index)=>{
+   const t=bucket-step-(count-1-index)*step,c=95+index*0.13+(index%7)*0.19;
+   return {t,o:c,h:c+1,l:c-1,c,v:9};
+  });
+  const rows=[...previousRows,{t:bucket,o:230,h:231,l:229,c:230,v:9}];
+  const before=bucket*1000-1000,after=bucket*1000+1000,priorIndex=previousRows.length-2;
+  const prior=calculateEmaRows(previousRows,tf,before);
+  const priorValues=Object.fromEntries(EMA_PERIODS.map(period=>[
+   String(period),prior.get(period)[priorIndex]
+  ]));
+  const tail=buildIncrementalRealtimeEmaTail(rows,priorValues,tf,after);
+  const full=calculateEmaRows(rows,tf,after),closedIndex=rows.length-2,openIndex=rows.length-1;
+  assert.ok(tail,"rollover tail calculation must be available");
+  for(const period of EMA_PERIODS){
+   const expected=full.get(period)[closedIndex],carried=full.get(period)[openIndex];
+   if(Number.isFinite(expected)){
+    assert.ok(Math.abs(tail[String(period)]-expected)<1e-10,"EMA"+period+" closed-candle value must match full rebuild");
+    assert.ok(Math.abs(tail[String(period)]-carried)<1e-10,"EMA"+period+" open-candle value must carry the closed value");
+   }else assert.equal(tail[String(period)],null);
+  }
+ }
+});
+test("persistent EMA cache uses incremental rollover persistence when a new open Gate candle is appended",async()=>{
+ const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
+ assert.match(source,/if\(!isClosedCandle\(last,tf\)&&rows\.length===meta\.candleCount\+1&&!same\)/);
+ assert.match(source,/buildIncrementalRealtimeEmaTail\(rows,priorValues,tf\)/);
+ assert.match(source,/store\.put\(previousOutput\);store\.put\(output\)/);
+});
