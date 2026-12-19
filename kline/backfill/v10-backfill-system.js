@@ -50,9 +50,7 @@ async function fetchLatestRows(contract,tf,signal,seriesKey=keyOf(contract,tf)){
  let lastError=null;
  for(let attempt=0;attempt<4;attempt++){
   try{
-   const rows=await fetchRows(contract,tf,signal,undefined,undefined,1000,"latest",seriesKey);
-   if(rows.length)return rows;
-   throw new Error("Gate latest candlestick response was empty for "+contract+" "+tf);
+   return await fetchRows(contract,tf,signal,undefined,undefined,1000,"latest",seriesKey);
   }catch(error){
    lastError=error;
    if(signal?.aborted||attempt===3)throw error;
