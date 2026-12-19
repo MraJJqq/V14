@@ -1,4 +1,5 @@
 import test from "node:test";
+import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import "fake-indexeddb/auto";
 import { createV10BackfillSystem, fetchRange, hasVerifiedCompletedHistory, isVerifiedHistoryBoundary, repairSparseRangeGaps, shouldRunFullHistoryAudit } from "../kline/backfill/v10-backfill-system.js";
@@ -683,4 +684,13 @@ test("live controller resume errors are surfaced without cancelling backfill",as
  await assert.rejects(coordinator.resume(),error=>error===expectedError);
  assert.equal(backfillCalled,true,"backfill continues independently even when live resume fails");
  coordinator.destroy();
+});
+
+
+test("Gate backfill starts with the active symbol and timeframe like the V13 controller repair path",async()=>{
+ const source=await readFile(new URL("../kline/backfill/v10-backfill-system.js",import.meta.url),"utf8");
+ const runtime=await readFile(new URL("../modules/v14-runtime.js",import.meta.url),"utf8");
+ assert.match(source,/getActiveSelection=\(\)=>\(\{\}\)/);
+ assert.match(source,/const active=getActiveSelection\(\)\|\|\{\},plan=buildPatrolPlan\(instruments,active\.symbol\|\|"",active\.timeframe\|\|"4H"\)/);
+ assert.match(runtime,/getActiveSelection:\(\)=>controller\?\.state\|\|\{\}/);
 });
