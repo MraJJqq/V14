@@ -1,22 +1,31 @@
 # V14 architecture
 
-## Baseline
-The UI and interaction layer is carried forward from V13: full-screen layout, K-line/EMA rendering, viewport state, drawing tools, logo module, rolling cards, page lifecycle and symbol/timeframe transition behavior.
+## Template contract
+
+V14 is reconstructed from the V13 system template. V13 remains untouched. The only intended system differences are the exchange adapter (Gate) and native timeframes (15m, 30m, 1H, 4H, 8H).
+
+The following remain on the V13 template: K-line view and viewport, EMA engine and overlay, drawing tools, logo module, rolling cards, timeframe wheel, lifecycle handling, symbol rotation, transition timing, pause behavior, cache-first rendering and background EMA preparation.
 
 ## Gate adapter
-- Gate USDT perpetual REST: `https://api.gateio.ws/api/v4/futures/usdt`
-- Gate WebSocket: `wss://fx-ws.gateio.ws/v4/ws/usdt`
-- Native periods: `15m`, `30m`, `1H`, `4H`, `8H`.
-- Gate contract IDs use the `_USDT` suffix.
 
-## K-line lifecycle
-1. Read the selected series from IndexedDB and render available cache.
-2. Start latest-data reconciliation and historical backfill.
-3. Subscribe to all configured native periods over Gate WebSocket.
-4. Reject stale out-of-order pushes while allowing equal-time updates to the active candle.
-5. Verify cache/time coverage, recover missing ranges and retry failed repairs.
-6. Rebuild and persist EMA from closed candles; render through the V13 EMA overlay.
-7. Suspend/resume REST maintenance and WebSocket subscriptions with page lifecycle events.
+- REST base: `https://api.gateio.ws/api/v4/futures/usdt`
+- WebSocket: `wss://fx-ws.gateio.ws/v4/ws/usdt`
+- Native intervals: `15m`, `30m`, `1h`, `4h`, `8h`.
+- Contract mapping: the V13 catalog symbols map to Gate `*_USDT` contract identifiers.
+- Futures candle history uses Gate's object response fields `t/o/h/l/c/v/sum`; WebSocket candles use the same OHLCV fields.
+- Historical requests use `from/to` Unix seconds without `limit`; request windows are bounded below Gate's 2,000-candle maximum.
 
-## Ownership
-V14 runtime owns the UI lifecycle and Gate service wiring. The Gate controller owns candle persistence, latest reconciliation, EMA persistence and rendering handoff. The backfill system owns historical coverage and recovery. The maintenance coordinator serializes lifecycle-triggered maintenance.
+## K-line and EMA lifecycle
+
+1. Read the selected Gate series from the V14-specific IndexedDB cache.
+2. Render available K-line cache immediately; do not block chart display on history or EMA validation.
+3. Reconcile latest REST candles and backfill historical ranges in the background.
+4. Subscribe to every configured instrument and all five native Gate intervals.
+5. Persist real-time candle updates asynchronously; detect gaps and trigger targeted repair.
+6. Build EMA only from closed candles. Prepare/rebuild EMA in the background and carry the last closed EMA value across the forming candle for display.
+7. Keep bounded in-memory K-line, metadata and EMA hot caches; invalidate them on writes and cross-tab updates.
+8. Suspend/resume REST repair and WebSocket subscriptions with page lifecycle events.
+
+## Storage isolation
+
+V14 uses its own Gate cache database and V14 local-storage namespaces. V13 IndexedDB, local storage and repository files are not modified or cleared.
