@@ -739,7 +739,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
     if(!pending)finishRows();
     for(const row of rows){const id=key+"|"+row.t,req=rowsStore.get(id);req.onsuccess=()=>{const old=req.result,wins=!old||candleSourceWins(row,old);if(!old||(wins&&(old.o!==row.o||old.h!==row.h||old.l!==row.l||old.c!==row.c||old.v!==row.v)))rowsStore.put({id,series:key,...row});pending--;finishRows()};req.onerror=()=>fail(req.error||tx.error)}
    };
-   legacyReq.onsuccess=()=>{lr=true;apply()};metaReq.onsuccess=()=>{mr=true;apply()};legacyReq.onerror=metaReq.onerror=()=>fail(tx.error);tx.oncomplete=()=>{memoryCache.delete(key);memoryCacheIncomplete.delete(key);EMA_DISPLAY_HOT_CACHE.delete(key);const hot=getHotSeries(key);if(hot){const updatedRows=merge(hot.candles||[],rows);setHotSeries(key,{...hot,candles:updatedRows,candleCount:updatedRows.length,oldestTimestamp:updatedRows[0]?.t??null,newestTimestamp:updatedRows.at(-1)?.t??null,updatedAt:Date.now()});}broadcastHotCacheInvalidation(key);resolve()};tx.onerror=tx.onabort=()=>fail(tx.error||new Error("IndexedDB write transaction failed"))
+   legacyReq.onsuccess=()=>{lr=true;apply()};metaReq.onsuccess=()=>{mr=true;apply()};legacyReq.onerror=metaReq.onerror=()=>fail(tx.error);tx.oncomplete=()=>{memoryCache.delete(key);memoryCacheIncomplete.delete(key);const hotEma=EMA_DISPLAY_HOT_CACHE.get(key);if(!hotEma||!sameEmaSourceRows(hotEma.rows,rows,tf))EMA_DISPLAY_HOT_CACHE.delete(key);const hot=getHotSeries(key);if(hot){const updatedRows=merge(hot.candles||[],rows);setHotSeries(key,{...hot,candles:updatedRows,candleCount:updatedRows.length,oldestTimestamp:updatedRows[0]?.t??null,newestTimestamp:updatedRows.at(-1)?.t??null,updatedAt:Date.now()});}broadcastHotCacheInvalidation(key);resolve()};tx.onerror=tx.onabort=()=>fail(tx.error||new Error("IndexedDB write transaction failed"))
   })}catch(error){putMemory(key,memoryCache.get(key)||{},rows,done,status,String(error?.message||error));markDBUnavailable(error);onState({status:"cache-write-failed",key,mode:"memory-fallback",error:String(error?.message||error)});return false}
   return true;
  }
@@ -882,10 +882,10 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
     const emaValues=previousEma
      ?buildIncrementalRealtimeEmaValues(previousRows,displayRows,tf,previousEma)
      :buildRealtimeEmaValues(displayRows,tf);
-    setHotEma(key,displayRows,emaValues,emaSourceSignature(displayRows));
+    setHotEma(key,candles,emaValues,emaSourceSignature(candles));
     frame?.contentWindow?.setVegasEmaCandles?.(displayRows,emaValues,false);
    }else{
-    if(previousEma)setHotEma(key,displayRows,previousEma,emaSourceSignature(displayRows));
+    if(previousEma)setHotEma(key,candles,previousEma,emaSourceSignature(candles));
     frame?.contentWindow?.setVegasEmaCandles?.(displayRows,null,true);
    }
   }
