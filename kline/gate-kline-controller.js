@@ -315,7 +315,7 @@ async function readEmaSeries(key,rows,db,verifyCalculation=false){
     const independentlyCalculated=calculateEmaRows(rows,tf);
     for(const period of periods){const expected=independentlyCalculated.get(period),actual=values[String(period)];for(let i=0;i<rows.length;i++){const target=expected?.[i],value=actual[i];if(!Number.isFinite(target)?value!==null:(!Number.isFinite(value)||Math.abs(value-target)>Math.max(1e-10,Math.abs(target)*1e-10))){resolve(null);return}}}
    }
-   setHotEma(key,rows,values,meta.sourceSignature);
+   setHotEma(key,rows,values,closedEmaSourceSignature(rows,tf));
    resolve(values);
   };
   try{tx=db.transaction([EMA_STORE,META_STORE],"readonly")}catch(_){resolve(null);return}
@@ -355,7 +355,7 @@ async function readEmaDisplayCacheForSelection(key,{getDB,getHotSeries}){
      values[String(period)].push(shouldExist?value:null);
     }
    }
-   setHotEma(key,rows,values,emaSourceSignature(rows));
+   setHotEma(key,rows,values,closedEmaSourceSignature(rows,tf));
    resolve({rows,values,source:"indexeddb"});
   };
   try{tx=db.transaction(hotRows?[EMA_STORE,META_STORE]:[STORE,EMA_STORE,META_STORE],"readonly")}catch(_){resolve(null);return}
@@ -393,7 +393,7 @@ async function readEmaDisplayCache(key,rows,db){
      values[String(period)].push(shouldExist?value:null);
     }
    }
-   setHotEma(key,rows,values);
+   setHotEma(key,rows,values,closedEmaSourceSignature(rows,tf));
    resolve(values);
   };
   try{tx=db.transaction([EMA_STORE,META_STORE],"readonly")}catch(_){resolve(null);return}
@@ -774,7 +774,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
     if(!pending)finishRows();
     for(const row of rows){const id=key+"|"+row.t,req=rowsStore.get(id);req.onsuccess=()=>{const old=req.result,wins=!old||candleSourceWins(row,old);if(!old||(wins&&(old.o!==row.o||old.h!==row.h||old.l!==row.l||old.c!==row.c||old.v!==row.v)))rowsStore.put({id,series:key,...row});pending--;finishRows()};req.onerror=()=>fail(req.error||tx.error)}
    };
-   legacyReq.onsuccess=()=>{lr=true;apply()};metaReq.onsuccess=()=>{mr=true;apply()};legacyReq.onerror=metaReq.onerror=()=>fail(tx.error);tx.oncomplete=()=>{memoryCache.delete(key);memoryCacheIncomplete.delete(key);const hot=getHotSeries(key);let updatedRows=null;if(hot){updatedRows=merge(hot.candles||[],rows);setHotSeries(key,{...hot,candles:updatedRows,candleCount:updatedRows.length,oldestTimestamp:updatedRows[0]?.t??null,newestTimestamp:updatedRows.at(-1)?.t??null,updatedAt:Date.now()});}const hotEma=EMA_DISPLAY_HOT_CACHE.get(key);if(!hotEma||!updatedRows||!sameEmaSourceRows(hotEma.rows,updatedRows,tf))EMA_DISPLAY_HOT_CACHE.delete(key);else setHotEma(key,updatedRows,hotEma.values,emaSourceSignature(updatedRows));broadcastHotCacheInvalidation(key);resolve()};tx.onerror=tx.onabort=()=>fail(tx.error||new Error("IndexedDB write transaction failed"))
+   legacyReq.onsuccess=()=>{lr=true;apply()};metaReq.onsuccess=()=>{mr=true;apply()};legacyReq.onerror=metaReq.onerror=()=>fail(tx.error);tx.oncomplete=()=>{memoryCache.delete(key);memoryCacheIncomplete.delete(key);const hot=getHotSeries(key);let updatedRows=null;if(hot){updatedRows=merge(hot.candles||[],rows);setHotSeries(key,{...hot,candles:updatedRows,candleCount:updatedRows.length,oldestTimestamp:updatedRows[0]?.t??null,newestTimestamp:updatedRows.at(-1)?.t??null,updatedAt:Date.now()});}const hotEma=EMA_DISPLAY_HOT_CACHE.get(key);if(!hotEma||!updatedRows||!sameEmaSourceRows(hotEma.rows,updatedRows,tf))EMA_DISPLAY_HOT_CACHE.delete(key);else setHotEma(key,updatedRows,hotEma.values,closedEmaSourceSignature(updatedRows,tf));broadcastHotCacheInvalidation(key);resolve()};tx.onerror=tx.onabort=()=>fail(tx.error||new Error("IndexedDB write transaction failed"))
   })}catch(error){putMemory(key,memoryCache.get(key)||{},rows,done,status,String(error?.message||error));markDBUnavailable(error);onState({status:"cache-write-failed",key,mode:"memory-fallback",error:String(error?.message||error)});return false}
   return true;
  }
@@ -806,7 +806,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
     if(isActive(contract,timeframe)&&key===keyOf(contract,timeframe)&&canWork()&&!pendingWrites.has(key)){
      if(emaResult.updated&&!emaValues){const db=await getDB();emaValues=db?await readEmaSeries(key,snapshot.candles,db):null;if(!emaValues)throw new Error("Active EMA display read failed after incremental update")}
      candles=merge(snapshot.candles||[]);loadedKey=key;complete=isHistorySnapshotVerified(snapshot,candles,timeframe);
-     if(emaValues)setHotEma(key,candles,emaValues,emaSourceSignature(candles));else EMA_DISPLAY_HOT_CACHE.delete(key);
+     if(emaValues)setHotEma(key,candles,emaValues,closedEmaSourceSignature(candles,timeframe));else EMA_DISPLAY_HOT_CACHE.delete(key);
      render(candles,selection,timeframe,emaValues||null,emaResult.deferred);
     }
     const seriesTimeframe=key.slice(key.lastIndexOf(":")+1);
@@ -919,10 +919,10 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
     const emaValues=previousEma
      ?buildIncrementalRealtimeEmaValues(previousRows,displayRows,tf,previousEma)
      :buildRealtimeEmaValues(displayRows,tf);
-    setHotEma(key,candles,emaValues,emaSourceSignature(candles));
+    setHotEma(key,candles,emaValues,closedEmaSourceSignature(candles,tf));
     frame?.contentWindow?.setVegasEmaCandles?.(displayRows,emaValues,false);
    }else{
-    if(previousEma)setHotEma(key,candles,previousEma,emaSourceSignature(candles));
+    if(previousEma)setHotEma(key,candles,previousEma,closedEmaSourceSignature(candles,tf));
     frame?.contentWindow?.setVegasEmaCandles?.(displayRows,null,true);
    }
   }
@@ -995,7 +995,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
      if(!current(token)||!canWork()||loadedKey!==key)return;
      const displayEma=cachedEmaPayload&&sameEmaSourceRows(candles,cachedEmaPayload.rows,tf)?cachedEmaPayload.values:null;
      if(displayEma){
-      setHotEma(key,candles,displayEma,emaSourceSignature(candles));
+      setHotEma(key,candles,displayEma,closedEmaSourceSignature(candles,tf));
       onState({status:"ema-cache-display-ready",key,candleCount:cachedEmaPayload.rows.length,source:cachedEmaPayload.source,synchronized:true});
       // EMA is painted after its own cache becomes ready; preserve the K-line viewport.
       render(candles,token,tf,displayEma,false,true);
@@ -1005,7 +1005,7 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
      const displayDB=await displayDBPromise;
      const verifiedEma=await loadOrRebuildEmaSeries(key,displayRows,cached,displayDB,cachedEma,true);
      if(!current(token)||!canWork()||loadedKey!==key||!sameEmaSourceRows(candles,displayRows,tf)||!verifiedEma)return;
-     setHotEma(key,candles,verifiedEma,emaSourceSignature(candles));
+     setHotEma(key,candles,verifiedEma,closedEmaSourceSignature(candles,tf));
      onState({status:"ema-cache-background-verified",key,candleCount:displayRows.length,source:"indexeddb"});
      render(candles,token,tf,verifiedEma,false,true);
     }catch(error){
