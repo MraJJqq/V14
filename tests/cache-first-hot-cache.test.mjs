@@ -48,7 +48,7 @@ test("persisted K-line merges rebind a still-valid EMA hot cache to the merged r
   assert.match(write[1], /updatedRows=merge\(hot\.candles\|\|\[\],rows\)/);
   assert.match(write[1], /sameEmaSourceRows\(hotEma\.rows,updatedRows,tf\)/,
     "EMA compatibility must be checked against the full merged series, not the incoming write batch");
-  assert.match(write[1], /setHotEma\(key,updatedRows,hotEma\.values,closedEmaSourceSignature\(updatedRows,tf\)\)/,
+  assert.match(write[1], /setHotEma\(key,updatedRows,hotEma\.values,hotEma\.signature\)/,
     "valid EMA values must be rebound to the exact merged K-line row identity");
 });
 
