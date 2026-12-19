@@ -215,6 +215,9 @@ function sameEmaSourceRows(actualRows,expectedRows,tf,now=Date.now()+GATE_SERVER
    return meta.newestClose===latest.c&&sameCandleSnapshot(meta.newestCandleSnapshot,latest);
   return true;
  }
+function hasEmaValueArrays(values,count){
+ return EMA_PERIODS.every(period=>Array.isArray(values?.[String(period)])&&values[String(period)].length===count);
+}
 export function emaCandlesForRender(rows,displayRows,hasLiveAggregate){return hasLiveAggregate?rows:displayRows}
 function candleSnapshot(row){return row?{t:row.t,o:row.o,h:row.h,l:row.l,c:row.c,v:row.v}:null}
 function sameCandleSnapshot(a,b){return !!a&&!!b&&a.t===b.t&&a.o===b.o&&a.h===b.h&&a.l===b.l&&a.c===b.c&&a.v===b.v}
@@ -302,7 +305,7 @@ async function ensureEmaSeries(key,rows,db,snapshot=null){
     record.valueSignature=emaRecordSignature(record);
     store.put(record);
    }
-   metaStore.put({id:"ema|"+key,version:EMA_VERSION,valid:true,candleCount:rows.length,oldestTimestamp:rows[0].t,newestTimestamp:rows[rows.length-1].t,newestClose:rows[rows.length-1].c,newestCandleSnapshot:candleSnapshot(rows[rows.length-1]),sourceSignature:emaSourceSignature(rows),closedSourceSignature:closedEmaSourceSignature(rows,tf),historyBoundaryStatus:snapshot.historyBoundaryStatus,historyBoundaryProof:snapshot.historyBoundaryProof,periods,updatedAt:Date.now()});
+   metaStore.put({id:"ema|"+key,version:EMA_VERSION,valid:true,candleCount:rows.length,oldestTimestamp:rows[0].t,newestTimestamp:rows[rows.length-1].t,newestClose:rows[rows.length-1].c,newestCandleSnapshot:candleSnapshot(rows[rows.length-1]),sourceSignature:emaSourceSignature(rows),closedSourceSignature:closedEmaSourceSignature(rows,tf),historyBoundaryStatus:snapshot.historyBoundaryStatus,historyBoundaryProof:snapshot.historyBoundaryProof,periods,values:result,updatedAt:Date.now()});
   };
   cursorReq.onerror=()=>fail(tx.error);
   tx.oncomplete=()=>{if(!finished){finished=true;resolve(result||false)}};
@@ -311,6 +314,7 @@ async function ensureEmaSeries(key,rows,db,snapshot=null){
 }
 async function readEmaSeries(key,rows,db,verifyCalculation=false){
  if(!Array.isArray(rows)||!rows.length||!db)return null;
+ if(!verifyCalculation)return readEmaDisplayCache(key,rows,db);
  const tf=key.slice(key.lastIndexOf(":")+1);
  return new Promise(resolve=>{
   let tx,meta=null,records=null,ready=0,finished=false;
@@ -361,72 +365,29 @@ async function readEmaDisplayCacheForSelection(key,{getDB,getHotSeries}){
  if(hotValues)return {rows:hotRows,values:hotValues,source:"memory"};
  const db=await getDB();if(!db)return null;
  const tf=key.slice(key.lastIndexOf(":")+1);
- return new Promise(resolve=>{
-  let tx,rows=hotRows,meta=null,records=null,ready=0,finished=false;
-  const done=()=>{
-   if(finished||ready!==(hotRows?2:3))return;
-   finished=true;
-   if(!rows?.length||!meta||meta.version!==EMA_VERSION||meta.valid!==true||!hasCurrentEmaPeriods(meta)||
-      meta.candleCount!==rows.length||meta.oldestTimestamp!==rows[0].t||meta.newestTimestamp!==rows[rows.length-1].t||
-      !isEmaCacheMetadataCompatible(meta,rows,tf)||!Array.isArray(records)||records.length!==rows.length)return resolve(null);
-   records.sort((a,b)=>a.t-b.t);
-   const values=Object.fromEntries(EMA_PERIODS.map(period=>[String(period),[]]));
-   for(let i=0;i<rows.length;i++){
-    const candle=rows[i],record=records[i];
-    if(record?.id!==key+"|"+candle.t||record?.series!==key||record?.t!==candle.t||
-       (isClosedCandle(candle,tf)&&record?.sourceClose!==candle.c)||record?.valueSignature!==emaRecordSignature(record))return resolve(null);
-    for(const period of EMA_PERIODS){
-     const value=record["e"+period],closedIndex=isClosedCandle(candle,tf)?i:i-1,shouldExist=closedIndex>=period-1;
-     if(shouldExist?!(Number.isFinite(value)&&value>0):value!==null)return resolve(null);
-     values[String(period)].push(shouldExist?value:null);
-    }
-   }
-   setHotEma(key,rows,values,closedEmaSourceSignature(rows,tf));
-   resolve({rows,values,source:"indexeddb"});
-  };
-  try{tx=db.transaction(hotRows?[EMA_STORE,META_STORE]:[STORE,EMA_STORE,META_STORE],"readonly")}catch(_){resolve(null);return}
-  const metaReq=tx.objectStore(META_STORE).get("ema|"+key),emaReq=tx.objectStore(EMA_STORE).index("series").getAll(key);
-  const rowsReq=hotRows?null:tx.objectStore(STORE).index("series").getAll(key);
-  metaReq.onsuccess=()=>{meta=metaReq.result||null;ready++;done()};
-  emaReq.onsuccess=()=>{records=emaReq.result||[];ready++;done()};
-  if(rowsReq)rowsReq.onsuccess=()=>{rows=merge(normalize(rowsReq.result.map(({id,series,...row})=>row),tf));ready++;done()};
-  metaReq.onerror=emaReq.onerror=()=>{if(!finished){finished=true;resolve(null)}};
-  if(rowsReq)rowsReq.onerror=()=>{if(!finished){finished=true;resolve(null)}};
-  tx.onabort=tx.onerror=()=>{if(!finished){finished=true;resolve(null)}};
- });
+ const snapshot=hotRows?{candles:hotRows}:await read(key);
+ const rows=normalize(snapshot?.candles||[],tf);
+ if(!rows.length)return null;
+ const values=await readEmaDisplayCache(key,rows,db);
+ return values?{rows,values,source:"indexeddb"}:null;
 }
 async function readEmaDisplayCache(key,rows,db){
  if(!Array.isArray(rows)||!rows.length||!db)return null;
  const hot=getHotEma(key,rows);if(hot)return hot;
  const tf=key.slice(key.lastIndexOf(":")+1);
  return new Promise(resolve=>{
-  let tx,meta=null,records=null,ready=0,finished=false;
-  const done=()=>{
-   if(finished||ready!==2)return;
-   finished=true;
+  let tx,meta=null,finished=false;
+  try{tx=db.transaction([META_STORE],"readonly")}catch(_){resolve(null);return}
+  const req=tx.objectStore(META_STORE).get("ema|"+key);
+  req.onsuccess=()=>{
+   meta=req.result||null;
    if(!meta||meta.version!==EMA_VERSION||meta.valid!==true||!hasCurrentEmaPeriods(meta)||
-      meta.candleCount!==rows.length||meta.oldestTimestamp!==rows[0].t||meta.newestTimestamp!==rows[rows.length-1].t||
-      !isEmaCacheMetadataCompatible(meta,rows,tf)||!Array.isArray(records)||records.length!==rows.length)return resolve(null);
-   records.sort((a,b)=>a.t-b.t);
-   const values=Object.fromEntries(EMA_PERIODS.map(period=>[String(period),[]]));
-   for(let i=0;i<rows.length;i++){
-    const candle=rows[i],record=records[i];
-    if(record?.id!==key+"|"+candle.t||record?.series!==key||record?.t!==candle.t||
-       (isClosedCandle(candle,tf)&&record?.sourceClose!==candle.c)||record?.valueSignature!==emaRecordSignature(record))return resolve(null);
-    for(const period of EMA_PERIODS){
-     const value=record["e"+period],closedIndex=isClosedCandle(candle,tf)?i:i-1,shouldExist=closedIndex>=period-1;
-     if(shouldExist?!(Number.isFinite(value)&&value>0):value!==null)return resolve(null);
-     values[String(period)].push(shouldExist?value:null);
-    }
-   }
-   setHotEma(key,rows,values,closedEmaSourceSignature(rows,tf));
-   resolve(values);
+      !hasEmaValueArrays(meta.values,rows.length)||!isEmaCacheReadSourceReady(rows,tf)||
+      !isEmaCacheMetadataCompatible(meta,rows,tf)){finished=true;resolve(null);return}
+   setHotEma(key,rows,meta.values,closedEmaSourceSignature(rows,tf));
+   finished=true;resolve(meta.values);
   };
-  try{tx=db.transaction([EMA_STORE,META_STORE],"readonly")}catch(_){resolve(null);return}
-  const metaReq=tx.objectStore(META_STORE).get("ema|"+key),rowsReq=tx.objectStore(EMA_STORE).index("series").getAll(key);
-  metaReq.onsuccess=()=>{meta=metaReq.result||null;ready++;done()};
-  rowsReq.onsuccess=()=>{records=rowsReq.result||[];ready++;done()};
-  metaReq.onerror=rowsReq.onerror=()=>{if(!finished){finished=true;resolve(null)}};
+  req.onerror=()=>{if(!finished){finished=true;resolve(null)}};
   tx.onabort=tx.onerror=()=>{if(!finished){finished=true;resolve(null)}};
  });
 }
@@ -448,7 +409,7 @@ async function updateLatestEma(key,rows,db,snapshot=null){
   const full=()=>{needsFull=true;try{tx.abort()}catch(_){}};
   metaReq.onsuccess=()=>{
    meta=metaReq.result||null;ready=true;
-   if(!meta||meta.version!==EMA_VERSION||meta.valid!==true||!hasCurrentEmaPeriods(meta)||!meta.candleCount){full();return}
+   if(!meta||meta.version!==EMA_VERSION||meta.valid!==true||!hasCurrentEmaPeriods(meta)||!meta.candleCount||!hasEmaValueArrays(meta.values,meta.candleCount)){full();return}
    // A changed earliest candle changes the EMA seed; rebuild the complete series.
    if(meta.oldestTimestamp!==rows[0].t){full();return}
    const sourceSignature=emaSourceSignature(rows),last=rows[rows.length-1],same=meta.newestTimestamp===last.t,tf=key.slice(key.lastIndexOf(":")+1);
@@ -473,8 +434,9 @@ async function updateLatestEma(key,rows,db,snapshot=null){
      previousOutput.valueSignature=emaRecordSignature(previousOutput);
      output.valueSignature=emaRecordSignature(output);
      store.put(previousOutput);store.put(output);
+     const nextValues=Object.fromEntries(EMA_PERIODS.map(period=>{const values=meta.values[String(period)].slice();values[values.length-1]=tailValues[String(period)];values.push(tailValues[String(period)]);return [String(period),values]}));
      metaStore.put({...meta,id:"ema|"+key,valid:true,candleCount:rows.length,oldestTimestamp:rows[0].t,
-      newestTimestamp:last.t,newestClose:last.c,newestCandleSnapshot:candleSnapshot(last),
+      newestTimestamp:last.t,newestClose:last.c,newestCandleSnapshot:candleSnapshot(last),values:nextValues,
       sourceSignature,closedSourceSignature:closedSignature,updatedAt:Date.now()});
     };
     if(closedCount>Math.min(...EMA_PERIODS)){
@@ -517,7 +479,9 @@ async function updateLatestEma(key,rows,db,snapshot=null){
      output["e"+period]=Number.isFinite(value)?value:null;
     }
     output.valueSignature=emaRecordSignature(output);
-    store.put(output);metaStore.put({...meta,id:"ema|"+key,valid:true,candleCount:rows.length,newestTimestamp:last.t,newestClose:last.c,newestCandleSnapshot:candleSnapshot(last),sourceSignature,closedSourceSignature:closedSignature,updatedAt:Date.now()});
+    const nextValues=Object.fromEntries(periods.map(period=>{const values=meta.values[String(period)].slice();values.push(output["e"+period]);return [String(period),values]}));
+    output.valueSignature=emaRecordSignature(output);
+    store.put(output);metaStore.put({...meta,id:"ema|"+key,valid:true,candleCount:rows.length,newestTimestamp:last.t,newestClose:last.c,newestCandleSnapshot:candleSnapshot(last),values:nextValues,sourceSignature,closedSourceSignature:closedSignature,updatedAt:Date.now()});
    };
    if(previousReq){previousReq.onsuccess=()=>apply(previousReq.result);previousReq.onerror=()=>fail(tx.error)}else full();
   };
