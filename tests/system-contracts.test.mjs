@@ -419,7 +419,7 @@ test("bottom signal display system and its orphaned modules are fully removed", 
 });
 
 
-test("V10 startup starts subscriptions and backfill without an all-series latest-data patrol", async () => {
+test("V14 startup routes V13-style per-series latest verification through the backfill engine", async () => {
   const runtime = await source("modules/v10-runtime.js");
   const backfill = await source("kline/backfill/v10-backfill-system.js");
   const startup = runtime.slice(runtime.indexOf("void selectSymbol(sessionQueue[logoIndex].symbol)"), runtime.indexOf("sendTimeframeState();startSymbolRotation()"));
@@ -437,7 +437,7 @@ test("V10 startup starts subscriptions and backfill without an all-series latest
   assert.match(backfill, /const MARKET_DB="vegas-v14-market-cache".*BACKFILL_DB="vegas-v14-backfill"/);
   assert.match(backfill, /if\(!canSchedule\(\)\|\|running\)return runPromise/);
   assert.doesNotMatch(backfill, /latestSweepAbort|reconcileLatest|latest-open-sweep/);
-  assert.match(backfill, /fetchRows\(contract,tf,abort\.signal,undefined,undefined,rows\.length\?3:PAGE,"latest"\)/);
+  assert.match(backfill, /fetchLatestRows\(contract,tf,abort\.signal,key\)/);
 });
 
 test("K-line realtime writes and historical backfill share one per-series coordinator", async () => {
@@ -520,7 +520,8 @@ test("card ticker updates share K-line lifecycle and REST is fallback-only", asy
   assert.match(fullHistoryCheck, /fetchRange\(contract,tf,historyFrom,expected,abort\.signal\)/);
   assert.match(fullHistoryCheck, /Persisted full-local-history verification failed/);
   assert.match(backfill, /fullHistoryAuditDue=forceFullHistoryAudit/);
-  assert.match(backfill, /latestCoveragePresent=rows\.length>0&&rows\.at\(-1\)\.t>=expectedLatestCandleTimestamp\(tf\)/);
+  assert.match(backfill, /fetchLatestRows\(contract,tf,abort\.signal,key\)/);
+  assert.doesNotMatch(backfill, /latestCoveragePresent/);
   assert.match(backfill, /candleSourceWins\(row,localExpected\.find\(item=>item\.t===row\.t\)\)/);
   assert.match(backfill, /fullHistoryAuditDue=forceFullHistoryAudit;/);
   assert.doesNotMatch(backfill, /HISTORY_SOURCE_AUDIT_INTERVAL|Date\.now\(\)-meta\.fullHistoryGateVerifiedAt/);
@@ -546,8 +547,9 @@ test("all-series realtime subscriptions and historical backfill are the only K-l
   assert.doesNotMatch(backfill,/fullInventoryPass/, "startup and resume must not force an all-series inventory");
   assert.match(backfill,/const explicitTargetRepair=\(reason==="integrity-mismatch"\|\|reason==="manual-refresh"\)/,
     "explicit repair may bypass verified-history skipping only for its target series");
-  assert.match(backfill,/reason==="resume"&&prev\?\.status==="completed"/,
-    "resume must preserve completed history tasks and only continue unfinished work");
+  assert.match(backfill,/if\(prev\?\.status==="completed"\)\{[\s\S]*?readAll\(marketDB,ROWS,"series",task\.key\)/,
+    "completed history may be skipped only after the entire local series is read");
+  assert.match(backfill,/reason==="resume"/);
   assert.doesNotMatch(backfill,/2H|twoHour|\bD\b|interval=1d/,"backfill must be limited to the five active periods");
   assert.match(controller,/async function ingestRealtime\(nextContract,tf,rawRows\)/);
   assert.match(manager,/\[\["15m","15m"\],\["30m","30m"\],\["1h","1H"\],\["4h","4H"\],\["8h","8H"\]\]/);
