@@ -260,6 +260,25 @@ export function buildIncrementalRealtimeEmaValues(previousRows,rows,tf,previousV
  }
  return out;
 }
+export function buildIncrementalRealtimeEmaTail(rows,priorValues,tf,now=Date.now()+GATE_SERVER_OFFSET){
+ if(!Array.isArray(rows)||rows.length<2)return null;
+ const previous=rows[rows.length-2],last=rows[rows.length-1];
+ if(!isClosedCandle(previous,tf,now)||isClosedCandle(last,tf,now))return null;
+ const closedCount=rows.length-1,out={};
+ for(const period of EMA_PERIODS){
+  let value=null;
+  if(closedCount>=period){
+   if(closedCount===period)value=seedEmaValue(rows.slice(0,-1),period);
+   else{
+    const prior=priorValues?.[String(period)];
+    if(!Number.isFinite(prior)||prior<=0)return null;
+    value=advanceEmaValue(previous.c,prior,period);
+   }
+  }
+  out[String(period)]=Number.isFinite(value)&&value>0?value:null;
+ }
+ return out;
+}
 async function ensureEmaSeries(key,rows,db,snapshot=null){
  if(!Array.isArray(rows)||!rows.length||!db)return false;
  const tf=key.slice(key.lastIndexOf(":")+1);
