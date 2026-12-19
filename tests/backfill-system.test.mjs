@@ -12,6 +12,7 @@ test("completed series are refreshed on open and resume instead of being skipped
  assert.equal(shouldSkipCompletedSeries({...verified,reason:"scheduled"}),true);
  assert.equal(shouldSkipCompletedSeries({...verified,reason:"open"}),false);
  assert.equal(shouldSkipCompletedSeries({...verified,reason:"resume"}),false);
+ assert.equal(shouldSkipCompletedSeries({...verified,reason:"reconnect"}),false);
  assert.equal(shouldSkipCompletedSeries({...verified,reason:"scheduled",localCacheReadFailed:true}),false);
  assert.equal(shouldSkipCompletedSeries({...verified,reason:"scheduled",explicitTargetRepair:true}),false);
 });
@@ -684,6 +685,16 @@ test("maintenance resumes live K-line independently of a pending backfill cycle"
  coordinator.destroy();
 });
  
+test("maintenance forwards websocket reconnect into a targeted backfill repair",async()=>{
+ const calls=[];
+ const controller={resume:async()=>true,suspend(){},destroy(){}};
+ const backfill={requestRepair:async(...args)=>{calls.push(args);return {failed:0}},resume:async()=>({failed:0}),suspend(){},destroy(){}};
+ const coordinator=createKlineMaintenanceCoordinator({controller,backfill,isHidden:()=>false});
+ await coordinator.run("reconnect","gate-usdt:SIM_USDT:1H");
+ assert.deepEqual(calls,[["reconnect","gate-usdt:SIM_USDT:1H"]]);
+ coordinator.destroy();
+});
+
 test("live controller resume errors are surfaced without cancelling backfill",async()=>{
  let backfillCalled=false;
  const expectedError=new Error("live resume failed");
