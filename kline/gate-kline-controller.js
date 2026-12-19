@@ -509,8 +509,8 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
    try{const offsetMs=await syncServerTime();onState({status:"server-time-refreshed",offsetMs});return true}
    catch(error){onState({status:"server-time-refresh-failed",error:String(error?.message||error)});return false}
   })();
-  serverTimeRefreshPromise=run.finally(()=>{if(serverTimeRefreshPromise===wrapped)serverTimeRefreshPromise=null});
-  const wrapped=serverTimeRefreshPromise;
+  const wrapped=run.finally(()=>{if(serverTimeRefreshPromise===wrapped)serverTimeRefreshPromise=null});
+  serverTimeRefreshPromise=wrapped;
   return wrapped;
  }
  const hotSeriesCache=new Map(),HOT_SERIES_LIMIT=8;
