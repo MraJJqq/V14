@@ -491,8 +491,13 @@ export function createGateKlineController({frame,instruments=[],onState=()=>{},i
  async function initialize(){
   if(serverTimeInitPromise)return serverTimeInitPromise;
   serverTimeInitPromise=(async()=>{
-   try{const offsetMs=await syncServerTime();onState({status:"server-time-synchronized",offsetMs});return true}
-   catch(error){onState({status:"server-time-unavailable",error:String(error?.message||error)});return false}
+   let lastError=null;
+   for(let attempt=0;attempt<4;attempt++){
+    try{const offsetMs=await syncServerTime();onState({status:"server-time-synchronized",offsetMs});return true}
+    catch(error){lastError=error;if(attempt<3)await new Promise(resolve=>setTimeout(resolve,Math.min(8000,500*2**attempt)))}
+   }
+   onState({status:"server-time-unavailable",error:String(lastError?.message||lastError)});
+   return false;
   })();
   return serverTimeInitPromise;
  }
