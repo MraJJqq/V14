@@ -1,7 +1,7 @@
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
-import { isValidCandle, findCandleGaps, findMissingRangeTimestamps, expectedLatestCandleTimestamp, hasLatestCoverage, buildPatrolPlan } from "../kline/gate-kline-controller.js";
+import { isValidCandle, findCandleGaps, findRealtimeCandleGaps, findMissingRangeTimestamps, expectedLatestCandleTimestamp, hasLatestCoverage, buildPatrolPlan } from "../kline/gate-kline-controller.js";
 import { buildGateSubscriptionPlan, websocketReconnectDelay } from "../kline/gate-websocket-subscriptions.js";
 import { shouldRunFullHistoryAudit } from "../kline/backfill/v10-backfill-system.js";
 await import("../modules/shared/instrument-catalog.js");
@@ -72,4 +72,15 @@ test("Gate realtime controller preserves exchange push timestamps in the local p
  assert.match(source,/async function ingestRealtime\(nextContract,tf,rawRows,streamMeta=\{\}\)/);
  assert.match(source,/pushTime=Number\(streamMeta\?\.pushTime\),receivedAt=Number\.isFinite\(pushTime\)&&pushTime>0\?pushTime-GATE_SERVER_OFFSET:sourceTimestamp\(\)/);
  assert.match(runtime,/onCandle:\(contract,tf,rows,meta\)=>\{void controller\.ingestRealtime\(contract,tf,rows,meta\)/);
+});
+
+
+test("realtime gap detection checks only the previous tail and incoming candles",()=>{
+ const base=Date.UTC(2026,11,19,0,0,0)/1000,step=900;
+ const existing=new Proxy([{t:base}],{get(target,property,receiver){
+  if(property===Symbol.iterator||property==="map"||property==="filter")throw new Error("existing history must not be scanned");
+  return Reflect.get(target,property,receiver);
+ }});
+ const gaps=findRealtimeCandleGaps(existing,[{t:base+step*3,o:10,h:11,l:9,c:10,v:1}],"15m");
+ assert.deepEqual(gaps,[{from:base+step,to:base+step*2,missingCount:2,misaligned:false}]);
 });
