@@ -1,6 +1,6 @@
 import{createVegasEmaOverlay}from"./v9-vegas-ema.js?v=v11-viewport-smooth-20261215-01";
 import{VIEWPORT_STORAGE_KEY,captureViewportState,normalizeViewportState,migrateLegacyViewportState,resolveViewportRight}from"./v9-viewport-state.js?v=v9-viewport-anchor-20261203-1";
-export function createV9KlineView({host,onInteractionChange=()=>{}}){
+export function createV9KlineView({host,onInteractionChange=()=>{},onHistoryEdge=()=>{}}){
 if(!host)throw new TypeError("K-line host element is required");
 const abort=new AbortController(),{signal}=abort,canvas=document.createElement("canvas");
 canvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;display:block;z-index:0;background:transparent;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none";host.appendChild(canvas);
@@ -32,7 +32,14 @@ function frame(){
  if(!inited){lo=mn;hi=mx;inited=true}else{lo+=(mn-lo)*.3;hi+=(mx-hi)*.3;if(Math.abs(mn-lo)+Math.abs(mx-hi)>(mx-mn)*.002)ask();else{lo=mn;hi=mx}}
  draw(i0,i1);overlay.setView(viewport())
 }
-function loop(t){raf=0;if(destroyed)return;const dt=Math.min(t-lastT,40)||16;lastT=t;if(Math.abs(vel)>.0004){const r0=right;setRight(right+vel*dt);if(right===r0){vel=0;saveViewport()}else{vel*=Math.pow(.94,dt/16);ask()}}else{if(vel!==0){vel=0;saveViewport()}}frame()}
+let historyEdgePending=false,historyEdgeLastAt=0;
+function checkHistoryEdge(){
+ if(destroyed||!C.length||historyEdgePending||Date.now()-historyEdgeLastAt<1200)return;
+ if(iAt(0)>32)return;
+ historyEdgePending=true;historyEdgeLastAt=Date.now();
+ Promise.resolve().then(()=>onHistoryEdge()).catch(error=>console.warn("[V14 history edge]",error)).finally(()=>{historyEdgePending=false;});
+}
+function loop(t){raf=0;if(destroyed)return;const dt=Math.min(t-lastT,40)||16;lastT=t;if(Math.abs(vel)>.0004){const r0=right;setRight(right+vel*dt);if(right===r0){vel=0;saveViewport()}else{vel*=Math.pow(.94,dt/16);ask()}}else{if(vel!==0){vel=0;saveViewport()}}frame();checkHistoryEdge()}
 function pos(e){const r=canvas.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}}
 function startPinch(){const[a,b]=[...P.values()];pinch={d0:Math.max(Math.hypot(a.x-b.x,a.y-b.y),10),bw0:barW,ai:iAt((a.x+b.x)/2)};vel=0}
 function updatePinch(){const[a,b]=[...P.values()],d=Math.hypot(a.x-b.x,a.y-b.y),mx=(a.x+b.x)/2;barW=clamp(pinch.bw0*d/pinch.d0,MINW,MAXW);setRight(pinch.ai-.5+(W-mx)/barW);saveViewport();ask()}
