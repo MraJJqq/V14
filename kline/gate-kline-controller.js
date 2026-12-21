@@ -71,6 +71,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
  if(!view||!Array.isArray(instruments)||!instruments.length)throw new TypeError("Gate controller requires a K-line view and instrument catalog");
  let dbPromise=null,serverOffset=0,lastServerSyncAt=0,lastServerSyncAttemptAt=0,initialized=false,destroyed=false,selectionToken=0,current={symbol:"",contract:"",timeframe:"4H"},activeRows=[],activeMeta=null,activeVerified=false,activeKey="";
  const repairing=new Map(),lastBySeries=new Map(),emaBuildVersion=new Map(),ingestQueues=new Map(),retryTimers=new Map(),retryAttempts=new Map();
+ const olderHistoryLoads=new Map();
  const hotSeriesCache=new Map(),hotMetaCache=new Map(),HOT_SERIES_LIMIT=8;
  let universeRepairPromise=null,universeRepairAgain=null;
  const diagnostics={restRequests:0,wsCandles:0,repairs:0,repairFailures:0,historyPages:0};
@@ -276,6 +277,51 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   }).catch(error=>{diagnostics.repairFailures++;emit("repair-failed",{symbol:instrument.symbol,timeframe:tf,error:String(error)});if(!managed)scheduleRepairRetry(instrument,tf);throw error;}).finally(()=>repairing.delete(key));
   repairing.set(key,job);return job;
  }
+ async function loadOlderHistory(){
+  if(destroyed||isHidden()||!current.symbol||!current.contract||!LABELS.includes(current.timeframe))return {loaded:0,skipped:true};
+  const {symbol,contract,timeframe:tf}=current,key=seriesKey(contract,tf),token=selectionToken;
+  const instrument=instruments.find(item=>item.symbol===symbol&&contractOf(item)===contract);
+  if(!instrument)return {loaded:0,skipped:true};
+  const existing=olderHistoryLoads.get(key);if(existing)return existing;
+  const job=withKlineSeriesLock(key,async()=>{
+   if(destroyed||isHidden()||token!==selectionToken||current.symbol!==symbol||current.contract!==contract||current.timeframe!==tf)return {loaded:0,stale:true};
+   const rows=await readSeries(key),oldest=rows[0]?.t;
+   if(!Number.isFinite(oldest)||oldest<=0)return {loaded:0,empty:true};
+   const meta=await readMeta(key);
+   if(meta?.historyBoundaryReached&&isValidHistoryBoundaryProof(meta.historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:oldest,status:meta.historyBoundaryStatus}))return {loaded:0,boundary:true};
+   const start=Math.max(0,(oldest-PAGE*TF[tf])*1000),end=(oldest-1)*1000;
+   const page=await retry(()=>fetchHistory(contract,tf,start,end));
+   const older=page.filter(row=>row.t<oldest);
+   if(!older.length){
+    const probe=await probeHistoryBoundary(contract,tf,key,oldest,meta);
+    if(probe.rows?.length){
+     await writeRows(key,probe.rows,"rest-history-edge",Date.now()+serverOffset);
+     const expanded=merge(await readSeries(key),activeKey===key?activeRows:[]);
+     if(token===selectionToken&&current.symbol===symbol&&current.contract===contract&&current.timeframe===tf)await applyView(expanded,await readMeta(key),false,token,symbol,contract,tf);
+     emit("history-edge-loaded",{symbol,timeframe:tf,count:probe.rows.length,total:expanded.length});
+     return {loaded:probe.rows.length,total:expanded.length};
+    }
+    if(probe.proof){
+     const latestRows=await readSeries(key),check=integrity(latestRows,tf,Date.now()+serverOffset);
+     await writeMeta(key,{historyBoundaryReached:true,historyBoundaryProof:probe.proof,historyBoundaryStatus:probe.status,complete:check.ok,candleCount:latestRows.length,oldestTimestamp:latestRows[0]?.t??null,newestTimestamp:latestRows.at(-1)?.t??null,checkedAt:Date.now()});
+     emit("history-edge-exhausted",{symbol,timeframe:tf,oldestTimestamp:oldest});
+     return {loaded:0,boundary:true};
+    }
+    await writeMeta(key,{historyBoundaryCandidate:probe.candidate||meta?.historyBoundaryCandidate||null,historyBoundaryReached:false,complete:false});
+    emit("history-edge-pending",{symbol,timeframe:tf,oldestTimestamp:oldest});
+    return {loaded:0,pending:true};
+   }
+   await writeRows(key,older,"rest-history-edge",Date.now()+serverOffset);
+   const expanded=merge(await readSeries(key),activeKey===key?activeRows:[]);
+   if(token===selectionToken&&current.symbol===symbol&&current.contract===contract&&current.timeframe===tf){
+    const nextMeta=await readMeta(key);
+    await applyView(expanded,nextMeta,false,token,symbol,contract,tf);
+   }
+   emit("history-edge-loaded",{symbol,timeframe:tf,count:older.length,total:expanded.length,oldestTimestamp:expanded[0]?.t??null});
+   return {loaded:older.length,total:expanded.length};
+  }).finally(()=>{if(olderHistoryLoads.get(key)===job)olderHistoryLoads.delete(key);});
+  olderHistoryLoads.set(key,job);return job;
+ }
  async function select(symbol,contract,tf){
   if(!LABELS.includes(tf))return false;const instrument=instruments.find(item=>item.symbol===symbol&&contractOf(item)===contract);if(!instrument)return false;
   const token=++selectionToken;current={symbol,contract,timeframe:tf};const key=seriesKey(contract,tf);
@@ -374,6 +420,6 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
  }
  async function initialize(){try{await syncServerTime();initialized=true;return true;}catch(error){initialized=true;emit("server-time-unavailable",{error:String(error)});return false;}}
  function destroy(){destroyed=true;selectionToken++;for(const timer of retryTimers.values())clearTimeout(timer);retryTimers.clear();for(const job of repairing.values())void job.catch(()=>{});hotCacheChannel?.close();hotSeriesCache.clear();hotMetaCache.clear();hotEmaCache.clear();}
- return Object.freeze({initialize,select,ingestRealtime,resyncLatest,repairUniverse,repairSeries,isSeriesComplete,exportDiagnostics,destroy,get state(){return Object.freeze({...current,serverOffset,rows:activeRows.length,verified:activeVerified});},get serverOffset(){return serverOffset;},get maintenanceState(){const running=repairing.size>0||ingestQueues.size>0||Boolean(universeRepairPromise);return Object.freeze({known:true,backfillRunning:!initialized||running,backfillRetryPending:retryTimers.size>0,maintenanceRunning:running,maintenancePending:false,maintenanceSuspended:isHidden(),destroyed});}});
+ return Object.freeze({initialize,select,loadOlderHistory,ingestRealtime,resyncLatest,repairUniverse,repairSeries,isSeriesComplete,exportDiagnostics,destroy,get state(){return Object.freeze({...current,serverOffset,rows:activeRows.length,verified:activeVerified});},get serverOffset(){return serverOffset;},get maintenanceState(){const running=repairing.size>0||ingestQueues.size>0||Boolean(universeRepairPromise);return Object.freeze({known:true,backfillRunning:!initialized||running,backfillRetryPending:retryTimers.size>0,maintenanceRunning:running,maintenancePending:false,maintenanceSuspended:isHidden(),destroyed});}});
 }
 export { LABELS as GATE_TIMEFRAMES, WS_INTERVALS as GATE_WS_INTERVALS, TF as GATE_TIMEFRAME_SECONDS, seriesKey as gateSeriesKey, normalize as normalizeGateCandle, gaps as findGateCandleGaps, aligned as countMisalignedGateCandles, expected as expectedGateCandleStart, align as alignGateCandleBoundary, integrity as checkGateSeriesIntegrity, closedRows as getClosedGateCandles, emaArrays as buildGateEmaArrays };
