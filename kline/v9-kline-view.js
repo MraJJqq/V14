@@ -34,7 +34,7 @@ function frame(){
 }
 let historyEdgePending=false,historyEdgeLastAt=0;
 function checkHistoryEdge(){
- if(destroyed||!C.length||historyEdgePending||Date.now()-historyEdgeLastAt<1200)return;
+ if(destroyed||!C.length||historyEdgePending||Date.now()-historyEdgeLastAt<30000)return;
  if(iAt(0)>32)return;
  historyEdgePending=true;historyEdgeLastAt=Date.now();
  Promise.resolve().then(()=>onHistoryEdge()).catch(error=>console.warn("[V14 history edge]",error)).finally(()=>{historyEdgePending=false;});
