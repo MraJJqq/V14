@@ -11,9 +11,9 @@
 <link rel="icon" type="image/svg+xml" href="./assets/icons/App-Icon.svg?v=v14-gate">
 <link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/App-Icon-180.png?v=v14-gate">
 <link rel="stylesheet" href="./background/background.css?v=v14-gate">
-<link rel="stylesheet" href="./cards/rolling-cards.css?v=v14-v11-ui">
-<link rel="stylesheet" href="./assets/css/v9-modules.css?v=v14-v11-ui">
-<link rel="stylesheet" href="./assets/css/full-screen-dynamic.css?v=v14-v11-ui">
+<link rel="stylesheet" href="./cards/rolling-cards.css?v=v14-ui-20261222-01">
+<link rel="stylesheet" href="./assets/css/v9-modules.css?v=v14-ui-20261222-01">
+<link rel="stylesheet" href="./assets/css/full-screen-dynamic.css?v=v14-ui-20261222-01">
 </head>
 <body>
 <main id="app">
@@ -24,7 +24,7 @@
   <div id="rolling-cards-frame" aria-label="11个品种行情卡片滚动"><div id="ring"><div id="vp"></div></div></div>
 </main>
 <script src="./modules/shared/instrument-catalog.js?v=v14-gate"></script>
-<script src="./cards/rolling-cards.js?v=v14-v11-ui" defer></script>
+<script src="./cards/rolling-cards.js?v=v14-ui-20261222-01" defer></script>
 <script>
 (function(){var frame=document.getElementById("timeframe-frame");document.addEventListener("keydown",function(e){if(e.key!=="ArrowUp"&&e.key!=="ArrowDown")return;var t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;if(!frame||!frame.contentWindow)return;e.preventDefault();frame.contentWindow.postMessage({type:"VEGAS_TIMEFRAME_KEYDOWN",key:e.key},location.origin);},{capture:true,passive:false});})();
 </script>
