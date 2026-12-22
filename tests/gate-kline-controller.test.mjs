@@ -33,7 +33,7 @@ test("Gate history request obeys the 2,000-candle range limit and V14 cache-firs
 
 test("left-edge history pagination loads older Gate candles incrementally without forcing realtime repair",async()=>{
  const controller=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
- const view=await readFile(new URL("../kline/v9-kline-view.js",import.meta.url),"utf8");
+ const view=await readFile(new URL("../kline/v14-kline-view.js",import.meta.url),"utf8");
  const runtime=await readFile(new URL("../modules/v14-runtime.js",import.meta.url),"utf8");
  assert.match(controller,/async function loadOlderHistory\(\)/);
  assert.match(controller,/oldest-PAGE\*TF\[tf\]/);
