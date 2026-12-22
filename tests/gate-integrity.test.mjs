@@ -8,7 +8,7 @@ import { buildGateSubscriptionPlan } from "../kline/gate-websocket-subscriptions
 await import("../modules/shared/instrument-catalog.js");
 const { INSTRUMENTS, GATE_CONTRACTS } = await import("../modules/shared/universe-v13.js");
 
-test("Gate mapping preserves all eleven V13 instruments",()=>{
+test("Gate mapping preserves all eleven V14 instruments",()=>{
  assert.equal(INSTRUMENTS.length,11);
  assert.deepEqual(INSTRUMENTS.map(x=>x.symbol),["BTC","HYPE","XAU","CL","SKHYNIX","MU","OPENAI","MSFT","GOOGL","SPCX","NVDA"]);
  for(const item of INSTRUMENTS)assert.equal(GATE_CONTRACTS[item.symbol],item.contract.replace(/USDT$/,"_USDT"));
