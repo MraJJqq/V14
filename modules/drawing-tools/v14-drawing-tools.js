@@ -98,7 +98,24 @@ export function mountV14DrawingTools({app,onModeChange=()=>{}}){
   for(const s of strokes)drawStroke(s);if(active)drawStroke(active);
   ctx.setTransform(1,0,0,1,0,0);
  }
- function save(){if(!symbol)return;try{localStorage.setItem(key(),JSON.stringify(strokes));}catch(e){console.warn("[VEGAS V14 drawing] save failed",e);}}
+ function mapPoint(p,sx,sy){return{x:p.x*sx,y:p.y*sy};}
+ function mapShape(shape,sx,sy){
+  if(!shape)return shape;
+  const z={...shape};
+  for(const k of ["a","b"])if(z[k])z[k]=mapPoint(z[k],sx,sy);
+  if(Array.isArray(z.points))z.points=z.points.map(p=>mapPoint(p,sx,sy));
+  if(z.type==="ellipse"){z.cx*=sx;z.cy*=sy;z.rx*=sx;z.ry*=sy;}
+  if(z.type==="arrow"){z.k*=Math.hypot(sx,sy)/Math.SQRT2;z.length*=Math.hypot(sx,sy)/Math.SQRT2;}
+  return z;
+ }
+ function mapStroke(stroke,sx,sy){return{...stroke,points:stroke.points.map(p=>mapPoint(p,sx,sy)),shape:mapShape(stroke.shape,sx,sy)};}
+ function save(){
+  if(!symbol)return;
+  try{
+   const normalized=strokes.map(s=>mapStroke(s,1/Math.max(viewW,1),1/Math.max(viewH,1)));
+   localStorage.setItem(key(),JSON.stringify({version:2,coordinateSpace:"normalized",strokes:normalized}));
+  }catch(e){console.warn("[VEGAS V14 drawing] save failed",e);}
+ }
  function clearHold(){if(holdTimer!==null){clearTimeout(holdTimer);holdTimer=null;}}
  function finishActive(){clearHold();if(active?.points?.length){strokes.push(active);save();setInk(strokes.length>0);}active=null;activeId=null;}
  function resize(){
@@ -107,11 +124,11 @@ export function mountV14DrawingTools({app,onModeChange=()=>{}}){
   const backingWidth=Math.max(1,Math.round(w*nextDpr)),backingHeight=Math.max(1,Math.round(h*nextDpr));
   const backingChanged=canvas.width!==backingWidth||canvas.height!==backingHeight;
   if(!sizeChanged&&!dprChanged&&!backingChanged)return;
-  if(sizeChanged){const sx=w/viewW,sy=h/viewH;const scalePoint=p=>({x:p.x*sx,y:p.y*sy});
-   const scaleShape=s=>{if(!s)return s;const z={...s};for(const k of ["a","b"])if(z[k])z[k]=scalePoint(z[k]);if(z.points)z.points=z.points.map(scalePoint);if(z.type==="ellipse"){z.cx*=sx;z.cy*=sy;z.rx*=sx;z.ry*=sy;}if(z.type==="arrow"){z.k*=Math.hypot(sx,sy)/Math.SQRT2;z.length*=Math.hypot(sx,sy)/Math.SQRT2;}return z;};
-   strokes=strokes.map(s=>({...s,points:s.points.map(scalePoint),shape:scaleShape(s.shape)}));
-   if(active)active={...active,points:active.points.map(scalePoint),shape:scaleShape(active.shape)};
-   viewW=w;viewH=h;save();
+  if(sizeChanged){
+   const sx=w/viewW,sy=h/viewH;
+   strokes=strokes.map(s=>mapStroke(s,sx,sy));
+   if(active)active=mapStroke(active,sx,sy);
+   viewW=w;viewH=h;
   }
   if(dprChanged){dpr=nextDpr;makeTile();brushKey="";}
   if(canvas.width!==backingWidth)canvas.width=backingWidth;
@@ -121,10 +138,30 @@ export function mountV14DrawingTools({app,onModeChange=()=>{}}){
   if(canvas.style.height!==cssHeight)canvas.style.height=cssHeight;
   redraw();
  }
+ function validPoint(p){return Boolean(p&&Number.isFinite(p.x)&&Number.isFinite(p.y));}
+ function validShape(shape){
+  if(shape==null)return true;
+  if(!shape||typeof shape!=="object")return false;
+  if(shape.type==="line")return validPoint(shape.a)&&validPoint(shape.b);
+  if(shape.type==="arrow")return validPoint(shape.a)&&validPoint(shape.b)&&validPoint(shape.n)&&Number.isFinite(shape.k)&&Number.isFinite(shape.length)&&shape.length>0;
+  if(shape.type==="rect"||shape.type==="tri")return Array.isArray(shape.points)&&shape.points.length>=(shape.type==="tri"?3:4)&&shape.points.every(validPoint);
+  if(shape.type==="ellipse")return [shape.cx,shape.cy,shape.rx,shape.ry].every(Number.isFinite)&&shape.rx>0&&shape.ry>0;
+  return false;
+ }
+ function validStroke(s){return Boolean(s&&Array.isArray(s.points)&&s.points.length>0&&s.points.every(validPoint)&&validShape(s.shape));}
  function load(next){
   cancelInteractionPointers();clearHold();active=null;symbol=validSymbol(next)?next:"";
-  try{const data=symbol?JSON.parse(localStorage.getItem(key())||"[]"):[];strokes=Array.isArray(data)?data.filter(s=>Array.isArray(s.points)&&s.points.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y))):[];}
-  catch(_){strokes=[];}
+  try{
+   const raw=symbol?JSON.parse(localStorage.getItem(key())||"[]"):[];
+   const envelope=Array.isArray(raw)?{version:1,strokes:raw}:raw;
+   const source=Array.isArray(envelope?.strokes)?envelope.strokes.filter(validStroke):[];
+   if(envelope?.version===2&&envelope.coordinateSpace==="normalized"){
+    strokes=source.map(s=>mapStroke(s,viewW,viewH));
+   }else{
+    strokes=source;
+    if(strokes.length)save();
+   }
+  }catch(_){strokes=[];}
   setInk(strokes.length>0);redraw();
  }
  function fire(name,detail){document.dispatchEvent(new CustomEvent(name,{detail}));}
