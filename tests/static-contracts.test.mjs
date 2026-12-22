@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 const read=path=>readFile(new URL("../"+path,import.meta.url),"utf8");
 
-test("V14 runtime is the V13 UI lifecycle template with Gate adapters",async()=>{
+test("V14 runtime retains the established UI lifecycle with Gate adapters",async()=>{
  const runtime=await read("modules/v14-runtime.js");
  for(const token of ["createV9KlineView","mountV9DrawingTools","createGateKlineController","createGateWebSocketSubscriptions","createV14BackfillSystem","pendingRealtime","userRotationPaused=true"])assert.ok(runtime.includes(token),token);
  assert.doesNotMatch(runtime,/Bitget|createBitget|api\.bitget\.com|createV10BackfillSystem|createKlineMaintenanceCoordinator/);
@@ -25,13 +25,13 @@ test("only five native Gate periods are selectable",async()=>{
  assert.match(logo,/"8H":28800000/);
  assert.doesNotMatch(wheel,/RAW=\[[^\]]*'D'/);
 });
-test("rolling cards preserve V13 paused-by-default behavior and all eleven instruments",async()=>{
+test("rolling cards preserve V14 paused-by-default behavior and all eleven instruments",async()=>{
  const cards=await read("cards/rolling-cards.js"),catalog=await read("modules/shared/instrument-catalog.js");
  assert.match(cards,/var paused=true;/);
  assert.match(cards,/window\.updateQuotes=function/);
  assert.match(catalog,/\["NVDA","NVDAUSDT"/);
 });
-test("V14 entry point loads the Gate runtime and V13 presentation modules",async()=>{
+test("V14 entry point loads the Gate runtime and V14 presentation modules",async()=>{
  const html=await read("index.html");
  assert.match(html,/<title>VEGAS V14/);
  assert.match(html,/modules\/v14-runtime\.js/);
