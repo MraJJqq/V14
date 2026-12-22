@@ -25,4 +25,5 @@ test("V14 drawing migration only rewrites the known legacy array format",async()
  assert.match(js,/if\(Array\.isArray\(raw\)\)\{/);
  assert.match(js,/raw\?\.version===2&&raw\.coordinateSpace==="normalized"/);
  assert.match(js,/Unknown or malformed envelopes are not legacy pixel data/);
+ assert.match(js,/Unknown or malformed envelopes are not legacy pixel data; never rewrite them\.\s*strokes=\[\];/);
 });
