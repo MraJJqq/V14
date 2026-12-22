@@ -1,7 +1,7 @@
-import { createLifecycleScope } from "../shared/lifecycle.js?v=v9-local-kline-20261123-1";
+import { createLifecycleScope } from "../shared/lifecycle.js?v=v14-kline-20261222-01";
 const lifecycle=createLifecycleScope();
-const CATALOG=globalThis.V13_INSTRUMENT_CATALOG;
-if(!Array.isArray(CATALOG)||CATALOG.length<1)throw new Error("V13 instrument catalog unavailable");
+const CATALOG=globalThis.V14_INSTRUMENT_CATALOG;
+if(!Array.isArray(CATALOG)||CATALOG.length<1)throw new Error("V14 instrument catalog unavailable");
 const LOGOS=Object.freeze(Object.fromEntries(CATALOG.map(item=>[item.symbol,[item.logo,item.logoGroup]])));
 const ROOT="../../assets/logos/";
 const TIMEFRAME_MS=Object.freeze({"15m":900000,"30m":1800000,"1H":3600000,"4H":14400000,"8H":28800000});
