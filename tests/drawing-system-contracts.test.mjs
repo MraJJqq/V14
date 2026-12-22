@@ -15,4 +15,7 @@ test("V14 drawing persistence is normalized and validates every supported shape"
  for(const shape of ["line","arrow","rect","tri","ellipse"])assert.ok(js.includes('shape.type==="'+shape+'"'),shape);
  assert.match(js,/function validStroke\(/);assert.match(js,/function validShape\(/);
  assert.doesNotMatch(js,/viewW=w;viewH=h;save\(\)/);
+ assert.match(js,/normalScale=Math\.hypot\(nx,ny\)/);
+ assert.match(js,/z\.n=\{x:nx\/normalScale,y:ny\/normalScale\}/);
+ assert.match(js,/z\.length=directionLength/);
 });
