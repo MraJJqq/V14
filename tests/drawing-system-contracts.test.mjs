@@ -19,3 +19,10 @@ test("V14 drawing persistence is normalized and validates every supported shape"
  assert.match(js,/z\.n=\{x:nx\/normalScale,y:ny\/normalScale\}/);
  assert.match(js,/z\.length=directionLength/);
 });
+
+test("V14 drawing migration only rewrites the known legacy array format",async()=>{
+ const js=await read("modules/drawing-tools/v14-drawing-tools.js");
+ assert.match(js,/if\(Array\.isArray\(raw\)\)\{/);
+ assert.match(js,/raw\?\.version===2&&raw\.coordinateSpace==="normalized"/);
+ assert.match(js,/Unknown or malformed envelopes are not legacy pixel data/);
+});
