@@ -1,0 +1,18 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+const read=path=>readFile(new URL("../"+path,import.meta.url),"utf8");
+test("V14 drawing module and full-screen CSS use matching V14 element IDs",async()=>{
+ const js=await read("modules/drawing-tools/v14-drawing-tools.js"),css=await read("assets/css/full-screen-dynamic.css");
+ assert.match(js,/canvas\.id="v14-drawing-layer"/);assert.match(js,/bar\.id="v14-drawing-tools"/);
+ assert.match(css,/#v14-drawing-layer\{/);assert.match(css,/#v14-drawing-tools\{/);
+ assert.match(css,/#app\.is-symbol-transitioning #v14-drawing-layer/);
+ assert.doesNotMatch(css,/#v9-drawing-(?:layer|tools)/);
+});
+test("V14 drawing persistence is normalized and validates every supported shape",async()=>{
+ const js=await read("modules/drawing-tools/v14-drawing-tools.js");
+ assert.match(js,/coordinateSpace:"normalized"/);assert.match(js,/version:2/);
+ for(const shape of ["line","arrow","rect","tri","ellipse"])assert.ok(js.includes('shape.type==="'+shape+'"'),shape);
+ assert.match(js,/function validStroke\(/);assert.match(js,/function validShape\(/);
+ assert.doesNotMatch(js,/viewW=w;viewH=h;save\(\)/);
+});
