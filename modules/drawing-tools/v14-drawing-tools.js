@@ -105,7 +105,11 @@ export function mountV14DrawingTools({app,onModeChange=()=>{}}){
   for(const k of ["a","b"])if(z[k])z[k]=mapPoint(z[k],sx,sy);
   if(Array.isArray(z.points))z.points=z.points.map(p=>mapPoint(p,sx,sy));
   if(z.type==="ellipse"){z.cx*=sx;z.cy*=sy;z.rx*=sx;z.ry*=sy;}
-  if(z.type==="arrow"){z.k*=Math.hypot(sx,sy)/Math.SQRT2;z.length*=Math.hypot(sx,sy)/Math.SQRT2;}
+  if(z.type==="arrow"){
+   const nx=z.n.x*sx,ny=z.n.y*sy,normalScale=Math.hypot(nx,ny),directionLength=z.a&&z.b?Math.hypot(z.b.x-z.a.x,z.b.y-z.a.y):0;
+   if(normalScale>0){z.n={x:nx/normalScale,y:ny/normalScale};z.k*=normalScale;}
+   if(directionLength>0)z.length=directionLength;
+  }
   return z;
  }
  function mapStroke(stroke,sx,sy){return{...stroke,points:stroke.points.map(p=>mapPoint(p,sx,sy)),shape:mapShape(stroke.shape,sx,sy)};}
