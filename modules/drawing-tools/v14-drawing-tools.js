@@ -1,9 +1,9 @@
 /* V14 drawing engine: crayon texture + pause-based shape recognition. */
 export function mountV14DrawingTools({app,onModeChange=()=>{}}){
  if(!app)throw new TypeError("V14 drawing app root is required");
- const canvas=document.createElement("canvas");canvas.id="v9-drawing-layer";canvas.setAttribute("aria-label","交易图表绘图层");
+ const canvas=document.createElement("canvas");canvas.id="v14-drawing-layer";canvas.setAttribute("aria-label","交易图表绘图层");
  const ctx=canvas.getContext("2d",{alpha:true});
- const bar=document.createElement("div");bar.id="v9-drawing-tools";
+ const bar=document.createElement("div");bar.id="v14-drawing-tools";
  bar.innerHTML='<button type="button" class="pd-btn" id="pd-pen" data-action="pen" aria-pressed="false" aria-label="画笔">✏️</button><button type="button" class="pd-btn off" id="pd-trash" data-action="clear" aria-label="清空">🗑️</button>';
  app.append(canvas,bar);
 
