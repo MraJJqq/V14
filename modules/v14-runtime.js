@@ -1,8 +1,8 @@
 import { createLifecycleScope } from "./shared/lifecycle.js";
-import { INSTRUMENTS, GATE_CONTRACTS, createSessionQueue } from "./shared/universe-v13.js";
-import { mountV9DrawingTools } from "./drawing-tools/v9-drawing-tools.js";
-import { createPageLifecycle } from "./shared/page-lifecycle-v9.js";
-import { createV9KlineView } from "../kline/v9-kline-view.js";
+import { INSTRUMENTS, GATE_CONTRACTS, createSessionQueue } from "./shared/universe-v14.js";
+import { mountV14DrawingTools } from "./drawing-tools/v14-drawing-tools.js";
+import { createPageLifecycle } from "./shared/page-lifecycle-v14.js";
+import { createV14KlineView } from "../kline/v14-kline-view.js";
 import { createGateKlineController } from "../kline/gate-kline-controller.js";
 import { createGateWebSocketSubscriptions } from "../kline/gate-websocket-subscriptions.js";
 import { normalizeGateCardTicker } from "../cards/gate-card-ticker.js";
@@ -29,8 +29,8 @@ function setInteractionLock(source,active){
  if(interactionLocks.size||interactionResumeTimer!==null||transitionActive)return;
  interactionResumeTimer=setTimeout(()=>{interactionResumeTimer=null;if(!destroyed&&!hidden()&&!interactionLocks.size&&!userRotationPaused)scheduleSymbolRotation();},0);
 }
-const view=createV9KlineView({host:klineHost,onInteractionChange:setInteractionLock,onHistoryEdge:()=>{if(controllerReady&&controller)return controller.loadOlderHistory();}});
-const drawingTools=mountV9DrawingTools({app,onModeChange:active=>setInteractionLock("drawing-tools",active)});
+const view=createV14KlineView({host:klineHost,onInteractionChange:setInteractionLock,onHistoryEdge:()=>{if(controllerReady&&controller)return controller.loadOlderHistory();}});
+const drawingTools=mountV14DrawingTools({app,onModeChange:active=>setInteractionLock("drawing-tools",active)});
 let drawingRefresh1=null,drawingRefresh2=null;
 function refreshDrawingLayout(){if(destroyed||drawingRefresh1!==null||drawingRefresh2!==null)return;drawingRefresh1=lifecycle.animationFrame(()=>{drawingRefresh1=null;drawingRefresh2=lifecycle.animationFrame(()=>{drawingRefresh2=null;if(!destroyed)drawingTools.refreshLayout();});});}
 lifecycle.listen(window,"resize",refreshDrawingLayout,{passive:true});
@@ -158,7 +158,7 @@ async function beginTransition(target){
   if(!selectionCommitted){
    const prior=sessionQueue[previousState.symbolIndex];logoIndex=previousState.symbolIndex;timeframe=previousState.timeframe;try{localStorage.setItem(STORAGE,timeframe)}catch{}sendLogoState(logoIndex,timeframe);sendTimeframeState(timeframe);if(prior)drawingTools.setSymbol(prior.symbol);
    if(prior)await controller.select(prior.symbol,GATE_CONTRACTS[prior.symbol],timeframe);
-  }else if(!selected)console.warn("[V13] selected cache displayed, integrity repair remains pending");
+  }else if(!selected)console.warn("[V14] selected cache displayed, integrity repair remains pending");
   if(destroyed||hidden()||run!==transitionRun)return;
   app.classList.remove("is-symbol-transitioning");
   transitionTimer=setTimeout(()=>{transitionTimer=null;if(run!==transitionRun)return;transitionActive=false;activeTarget=null;const queued=queuedTarget;queuedTarget=null;if(queued&&(queued.symbolIndex!==logoIndex||queued.timeframe!==timeframe))beginTransition(queued);else if(!interactionLocks.size&&!userRotationPaused)scheduleSymbolRotation();},1500);
@@ -239,4 +239,4 @@ window.V14Kline=Object.freeze({
  get backfillState(){return backfill?.state||null;}
 });
 void boot();
-console.info("[VEGAS V14] V13-template runtime mounted with Gate data source",INSTRUMENTS.length,"instruments",TIMEFRAMES);
+console.info("[VEGAS V14] V14 runtime mounted with Gate data source",INSTRUMENTS.length,"instruments",TIMEFRAMES);

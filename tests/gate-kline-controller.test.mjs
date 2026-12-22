@@ -21,7 +21,7 @@ test("EMA values carry the last closed value onto the forming candle",()=>{
  assert.equal(result.closed.length,700);
  assert.equal(result.values["676"][700],result.values["676"][699]);
 });
-test("Gate history request obeys the 2,000-candle range limit and V13 cache-first flow",async()=>{
+test("Gate history request obeys the 2,000-candle range limit and V14 cache-first flow",async()=>{
  const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
  assert.match(source,/\/api\/v4\/futures\/usdt\/candlesticks/);
  assert.match(source,/from,to/);
@@ -33,7 +33,7 @@ test("Gate history request obeys the 2,000-candle range limit and V13 cache-firs
 
 test("left-edge history pagination loads older Gate candles incrementally without forcing realtime repair",async()=>{
  const controller=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
- const view=await readFile(new URL("../kline/v9-kline-view.js",import.meta.url),"utf8");
+ const view=await readFile(new URL("../kline/v14-kline-view.js",import.meta.url),"utf8");
  const runtime=await readFile(new URL("../modules/v14-runtime.js",import.meta.url),"utf8");
  assert.match(controller,/async function loadOlderHistory\(\)/);
  assert.match(controller,/oldest-PAGE\*TF\[tf\]/);

@@ -196,7 +196,7 @@ export function createGateWebSocketSubscriptions({
     const sub=byKey.get(identity.slice(0,separator)+"|"+identity.slice(separator+1));
     if(!sub)continue;
     const series=sub.contract+"|"+sub.timeframe,previous=lastPush.get(series)||0;
-    // Match V13: ignore older exchange pushes while allowing equal-time updates.
+    // Ignore older exchange pushes while allowing equal-time updates.
     if(pushTime<previous)continue;
     lastPush.set(series,pushTime);
     onCandle(sub.contract,sub.timeframe,[row],{pushTime});

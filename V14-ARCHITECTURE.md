@@ -2,16 +2,16 @@
 
 ## Template contract
 
-V14 is reconstructed from the V13 system template. V13 remains untouched. The only intended system differences are the exchange adapter (Gate) and native timeframes (15m, 30m, 1H, 4H, 8H).
+V14 is an independent Gate-based application. It retains proven presentation and interaction implementations while using Gate REST/WebSocket market data and native timeframes (15m, 30m, 1H, 4H, 8H).
 
-The following remain on the V13 template: K-line view and viewport, EMA engine and overlay, drawing tools, logo module, rolling cards, timeframe wheel, lifecycle handling, symbol rotation, transition timing, pause behavior, cache-first rendering and background EMA preparation.
+The following established implementations remain active: K-line view and viewport, EMA engine and overlay, drawing tools, logo module, rolling cards, timeframe wheel, lifecycle handling, symbol rotation, transition timing, pause behavior, cache-first rendering and background EMA preparation.
 
 ## Gate adapter
 
 - REST base: `https://api.gateio.ws/api/v4/futures/usdt`
 - WebSocket: `wss://fx-ws.gateio.ws/v4/ws/usdt`
 - Native intervals: `15m`, `30m`, `1h`, `4h`, `8h`.
-- Contract mapping: the V13 catalog symbols map to Gate `*_USDT` contract identifiers.
+- Contract mapping: the V14 catalog symbols map to Gate `*_USDT` contract identifiers.
 - Futures candle history uses Gate's object response fields `t/o/h/l/c/v/sum`; WebSocket candles use the same OHLCV fields.
 - Historical requests use `from/to` Unix seconds without `limit`; request windows are bounded below Gate's 2,000-candle maximum.
 
@@ -28,4 +28,4 @@ The following remain on the V13 template: K-line view and viewport, EMA engine a
 
 ## Storage isolation
 
-V14 uses its own Gate cache database and V14 local-storage namespaces. V13 IndexedDB, local storage and repository files are not modified or cleared.
+V14 uses its own Gate cache database and V14 local-storage namespaces. Legacy viewport state is migrated only when needed; V14 market data and coordination use V14-specific storage namespaces.

@@ -1,7 +1,7 @@
-name: V13 static validation
+name: V14 validation
 on:
   push:
-    branches: [main]
+    branches: [main, cleanup/v14-residual-cleanup]
   pull_request:
     branches: [main]
   workflow_dispatch:

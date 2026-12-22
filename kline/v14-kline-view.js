@@ -1,6 +1,6 @@
-import{createVegasEmaOverlay}from"./v9-vegas-ema.js?v=v11-viewport-smooth-20261215-01";
-import{VIEWPORT_STORAGE_KEY,captureViewportState,normalizeViewportState,migrateLegacyViewportState,resolveViewportRight}from"./v9-viewport-state.js?v=v9-viewport-anchor-20261203-1";
-export function createV9KlineView({host,onInteractionChange=()=>{},onHistoryEdge=()=>{}}){
+import{createVegasEmaOverlay}from"./v14-vegas-ema.js?v=v14-kline-20261222-01";
+import{VIEWPORT_STORAGE_KEY,captureViewportState,normalizeViewportState,migrateLegacyViewportState,resolveViewportRight}from"./v14-viewport-state.js?v=v14-viewport-20261222-01";
+export function createV14KlineView({host,onInteractionChange=()=>{},onHistoryEdge=()=>{}}){
 if(!host)throw new TypeError("K-line host element is required");
 const abort=new AbortController(),{signal}=abort,canvas=document.createElement("canvas");
 canvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;display:block;z-index:0;background:transparent;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none";host.appendChild(canvas);
@@ -60,8 +60,8 @@ function setHistoryStatus(symbol,count,complete,state,error,timeframe="4H"){
  const status=state||(complete?(count>=676?"ready":"exchange-history-exhausted"):"incomplete");
  host.dataset.emaHistoryStatus=status;host.dataset.emaHistorySymbol=symbol;host.dataset.emaHistoryCount=String(count);
  host.dataset.emaAvailablePeriods=[12,36,43,144,169,576,676].filter(period=>count>=period).join(",");
- if(status==="exchange-history-exhausted")console.warn("[VEGAS V9] "+symbol+" exchange history exhausted at "+count+" "+timeframe+" candles; available EMA periods: "+host.dataset.emaAvailablePeriods);
- if(status==="request-failed")console.warn("[VEGAS V9] "+symbol+" history request failed; retained "+count+" cached/latest "+timeframe+" candles.",error||"");
+ if(status==="exchange-history-exhausted")console.warn("[VEGAS V14] "+symbol+" exchange history exhausted at "+count+" "+timeframe+" candles; available EMA periods: "+host.dataset.emaAvailablePeriods);
+ if(status==="request-failed")console.warn("[VEGAS V14] "+symbol+" history request failed; retained "+count+" cached/latest "+timeframe+" candles.",error||"");
 }
 function destroy(){if(destroyed)return;resetInteraction();persistViewport();destroyed=true;if(orientationFrame)cancelAnimationFrame(orientationFrame);orientationFrame=0;abort.abort();observer.disconnect();if(raf)cancelAnimationFrame(raf);overlay.destroy();canvas.remove();overlayCanvas.remove();C=[]}
 host.classList.add("is-ready");return Object.freeze({setCandles,setVegasEmaCandles,setVegasEmaValues,setHistoryStatus,migrateLegacyViewportKey,destroy})

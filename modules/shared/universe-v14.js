@@ -1,5 +1,5 @@
 import { V14_CONFIG } from "./config.js";
-const DEFINITIONS=globalThis.V13_INSTRUMENT_CATALOG;
+const DEFINITIONS=globalThis.V14_INSTRUMENT_CATALOG;
 if(!Array.isArray(DEFINITIONS)||DEFINITIONS.length!==V14_CONFIG.app.instrumentCount)throw new Error("V14 instrument catalog unavailable");
 export const INSTRUMENTS=Object.freeze(DEFINITIONS.map((item,index)=>Object.freeze({...item,index})));
 export const GATE_CONTRACTS=Object.freeze(Object.fromEntries(INSTRUMENTS.map(item=>[item.symbol,item.contract.replace(/USDT$/,"_USDT")])));
