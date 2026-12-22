@@ -11,8 +11,13 @@ test("V14 removes a per-series V6 viewport key only after V14 persistence succee
   const write = migration.indexOf('localStorage.setItem(VIEWPORT_STORAGE_KEY,JSON.stringify(legacy))');
   const remove = migration.indexOf('localStorage.removeItem("vegas-v6-viewport:"+key)');
   assert.ok(write >= 0, "V14 state is persisted");
-  assert.ok(remove > write, "legacy key is removed only after V14 persistence");
-  assert.ok(migration.indexOf("viewportState=legacy") > remove, "migration state is activated after persistence and cleanup");
+  const activate = migration.indexOf("viewportState=legacy");
+  const initialized = migration.indexOf("viewportKeyInitialized=true");
+  const cleanupTry = migration.indexOf("try{localStorage.removeItem");
+  assert.ok(remove > write, "legacy key cleanup follows successful V14 persistence");
+  assert.ok(activate > write && initialized > activate, "V14 migration state activates immediately after persistence");
+  assert.ok(cleanupTry > initialized, "legacy cleanup is isolated after V14 state activation");
+  assert.match(migration.slice(cleanupTry), /try\{localStorage\.removeItem\([^)]*\)\}catch\(_\)\{\}/, "legacy cleanup failure is swallowed without aborting migration state");
 });
 
 test("V14 keeps the global legacy viewport migration guarded by normalized data", async () => {
