@@ -6,7 +6,7 @@ import {
 } from "../kline/gate-kline-controller.js";
 import { buildGateSubscriptionPlan } from "../kline/gate-websocket-subscriptions.js";
 await import("../modules/shared/instrument-catalog.js");
-const { INSTRUMENTS, GATE_CONTRACTS } = await import("../modules/shared/universe-v13.js");
+const { INSTRUMENTS, GATE_CONTRACTS } = await import("../modules/shared/universe-v14.js");
 
 test("Gate mapping preserves all eleven V14 instruments",()=>{
  assert.equal(INSTRUMENTS.length,11);
