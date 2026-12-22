@@ -1,4 +1,4 @@
-/* VEGAS V9 — 全屏幕动态系统：统一尺寸、安全区与横竖屏规则。 */
+/* VEGAS V14 — 全屏幕动态系统：统一尺寸、安全区与横竖屏规则。 */
 :root{--v9-safe-top:env(safe-area-inset-top,0px);--v9-safe-left:env(safe-area-inset-left,0px);--v9-safe-right:env(safe-area-inset-right,0px);--v9-safe-bottom:env(safe-area-inset-bottom,0px);--v9-card-zone:clamp(112px,22dvh,190px);height:100%;margin:0;min-width:0;min-height:0;overflow:hidden}
 body{position:fixed;inset:0;overscroll-behavior:none}
 #app{position:relative;width:100vw;height:100vh;height:100dvh;min-width:0;min-height:0;overflow:hidden}
@@ -21,8 +21,8 @@ body{position:fixed;inset:0;overscroll-behavior:none}
 @supports not(height:100dvh){:root{--v9-card-zone:clamp(112px,22vh,190px)}#app{height:100vh}#logo-frame{height:clamp(72px,11vh,120px)}#rolling-cards-frame,#ring{height:calc(var(--v9-card-zone) + var(--v9-safe-bottom))!important}@media(orientation:landscape){:root{--v9-card-zone:clamp(96px,30vh,142px)}#logo-frame{height:clamp(48px,16vh,76px)}#rolling-cards-frame,#ring{height:calc(var(--v9-card-zone) + var(--v9-safe-bottom))!important}}@media(orientation:landscape) and (max-height:420px){:root{--v9-card-zone:clamp(88px,28vh,118px)}#logo-frame{height:clamp(44px,16vh,68px)}}}
 
 /* Drawing overlay and toolbar: preserve the existing canvas; replace only the two controls. */
-#v9-drawing-layer{position:absolute;inset:0;z-index:6;display:block;background:transparent;pointer-events:none;touch-action:auto;-webkit-user-select:none;user-select:none}
-#v9-drawing-tools{position:fixed!important;top:0!important;left:max(6px,var(--v9-safe-left))!important;width:clamp(64px,8vw,104px)!important;height:31.17dvh!important;z-index:2500!important;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:0;margin:0;padding:0;border:0;background:transparent;pointer-events:auto}
+#v14-drawing-layer{position:absolute;inset:0;z-index:6;display:block;background:transparent;pointer-events:none;touch-action:auto;-webkit-user-select:none;user-select:none}
+#v14-drawing-tools{position:fixed!important;top:0!important;left:max(6px,var(--v9-safe-left))!important;width:clamp(64px,8vw,104px)!important;height:31.17dvh!important;z-index:2500!important;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:0;margin:0;padding:0;border:0;background:transparent;pointer-events:auto}
 .pd-btn{--b:clamp(44px,7vmin,72px);position:fixed;left:max(calc(2.5vw + var(--v9-safe-left)),6px);z-index:9999;width:var(--b);height:var(--b);border-radius:50%;border:1px solid rgba(255,255,255,.14);
 background:rgba(20,22,27,.55);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
 display:grid;place-items:center;font-size:calc(var(--b)*.5);line-height:1;padding:0;margin:0;cursor:pointer;color:inherit;
@@ -36,8 +36,8 @@ touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:tra
 #pd-trash.shake{animation:pd-sh .3s}
 @keyframes pd-sh{25%{transform:rotate(-14deg)}50%{transform:rotate(12deg)}75%{transform:rotate(-8deg)}}
 /* Drawing strokes follow the existing K-line symbol transition. */
-#v9-drawing-layer{opacity:1;transition:opacity 1.5s ease-in-out}
-#app.is-symbol-transitioning #v9-drawing-layer{opacity:0}
+#v14-drawing-layer{opacity:1;transition:opacity 1.5s ease-in-out}
+#app.is-symbol-transitioning #v14-drawing-layer{opacity:0}
 
 /* Timeframe wheel: transparent independent panel within the global full-screen layout. */
 :root{--v9-timeframe-ch:clamp(34px,7vmin,72px)}
