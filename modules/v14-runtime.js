@@ -1,8 +1,8 @@
 import { createLifecycleScope } from "./shared/lifecycle.js";
 import { INSTRUMENTS, GATE_CONTRACTS, createSessionQueue } from "./shared/universe-v14.js";
-import { mountV9DrawingTools } from "./drawing-tools/v9-drawing-tools.js";
-import { createPageLifecycle } from "./shared/page-lifecycle-v9.js";
-import { createV9KlineView } from "../kline/v9-kline-view.js";
+import { mountV14DrawingTools } from "./drawing-tools/v14-drawing-tools.js";
+import { createPageLifecycle } from "./shared/page-lifecycle-v14.js";
+import { createV14KlineView } from "../kline/v14-kline-view.js";
 import { createGateKlineController } from "../kline/gate-kline-controller.js";
 import { createGateWebSocketSubscriptions } from "../kline/gate-websocket-subscriptions.js";
 import { normalizeGateCardTicker } from "../cards/gate-card-ticker.js";
@@ -29,8 +29,8 @@ function setInteractionLock(source,active){
  if(interactionLocks.size||interactionResumeTimer!==null||transitionActive)return;
  interactionResumeTimer=setTimeout(()=>{interactionResumeTimer=null;if(!destroyed&&!hidden()&&!interactionLocks.size&&!userRotationPaused)scheduleSymbolRotation();},0);
 }
-const view=createV9KlineView({host:klineHost,onInteractionChange:setInteractionLock,onHistoryEdge:()=>{if(controllerReady&&controller)return controller.loadOlderHistory();}});
-const drawingTools=mountV9DrawingTools({app,onModeChange:active=>setInteractionLock("drawing-tools",active)});
+const view=createV14KlineView({host:klineHost,onInteractionChange:setInteractionLock,onHistoryEdge:()=>{if(controllerReady&&controller)return controller.loadOlderHistory();}});
+const drawingTools=mountV14DrawingTools({app,onModeChange:active=>setInteractionLock("drawing-tools",active)});
 let drawingRefresh1=null,drawingRefresh2=null;
 function refreshDrawingLayout(){if(destroyed||drawingRefresh1!==null||drawingRefresh2!==null)return;drawingRefresh1=lifecycle.animationFrame(()=>{drawingRefresh1=null;drawingRefresh2=lifecycle.animationFrame(()=>{drawingRefresh2=null;if(!destroyed)drawingTools.refreshLayout();});});}
 lifecycle.listen(window,"resize",refreshDrawingLayout,{passive:true});
