@@ -8,6 +8,8 @@ test("V14 drawing module and full-screen CSS use matching V14 element IDs",async
  assert.match(css,/#v14-drawing-layer\{/);assert.match(css,/#v14-drawing-tools\{/);
  assert.match(css,/#app\.is-symbol-transitioning #v14-drawing-layer/);
  assert.doesNotMatch(css,/#v9-drawing-(?:layer|tools)/);
+ assert.match(css,/--v14-safe-top/);assert.match(css,/--v14-card-zone/);assert.match(css,/--v14-timeframe-ch/);
+ assert.doesNotMatch(css,/--v9-/);
 });
 test("V14 drawing persistence is normalized and validates every supported shape",async()=>{
  const js=await read("modules/drawing-tools/v14-drawing-tools.js");
