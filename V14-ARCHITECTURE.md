@@ -28,4 +28,4 @@ The following established implementations remain active: K-line view and viewpor
 
 ## Storage isolation
 
-V14 uses its own Gate cache database and V14 local-storage namespaces. Legacy viewport state is migrated only when needed; V14 market data and coordination use V14-specific storage namespaces.
+V14 uses its own Gate cache database and V14 local-storage namespaces. Legacy viewport state is read only through explicit migration paths: the global V6 viewport record is normalized and migrated once, and per-series V6 viewport keys are removed only after the V14 record is successfully persisted. Market data, drawing data and coordination remain in their V14-specific storage namespaces. The full-screen layout uses V14-prefixed CSS custom properties.
