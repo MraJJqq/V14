@@ -157,13 +157,14 @@ export function mountV14DrawingTools({app,onModeChange=()=>{}}){
   cancelInteractionPointers();clearHold();active=null;symbol=validSymbol(next)?next:"";
   try{
    const raw=symbol?JSON.parse(localStorage.getItem(key())||"[]"):[];
-   const envelope=Array.isArray(raw)?{version:1,strokes:raw}:raw;
-   const source=Array.isArray(envelope?.strokes)?envelope.strokes.filter(validStroke):[];
-   if(envelope?.version===2&&envelope.coordinateSpace==="normalized"){
-    strokes=source.map(s=>mapStroke(s,viewW,viewH));
-   }else{
-    strokes=source;
+   if(Array.isArray(raw)){
+    strokes=raw.filter(validStroke);
     if(strokes.length)save();
+   }else if(raw?.version===2&&raw.coordinateSpace==="normalized"&&Array.isArray(raw.strokes)){
+    strokes=raw.strokes.filter(validStroke).map(s=>mapStroke(s,viewW,viewH));
+   }else{
+    // Unknown or malformed envelopes are not legacy pixel data; never rewrite them.
+    strokes=[];
    }
   }catch(_){strokes=[];}
   setInk(strokes.length>0);redraw();
