@@ -4,11 +4,12 @@ import { withKlineSeriesLock } from "./series-coordinator.js";
 import { isValidHistoryBoundaryProof } from "./history-boundary-proof.js";
 
 const API="https://api.gateio.ws";
-const WS_INTERVALS=Object.freeze({"15m":"15m","30m":"30m","1H":"1h","4H":"4h","8H":"8h"});
-const TF=Object.freeze({"15m":900,"30m":1800,"1H":3600,"4H":14400,"8H":28800});
+const WS_INTERVALS=Object.freeze({"30m":"30m","1H":"1h","4H":"4h","8H":"8h"});
+const TF=Object.freeze({"30m":1800,"1H":3600,"2H":7200,"4H":14400,"8H":28800});
 const LABELS=Object.freeze(Object.keys(TF));
 const PAGE=2000,MAX_PAGES=1000,EMA_BUILD_VERSION=4;
-const historyWindow=tf=>(PAGE-1)*TF[tf]*1000;
+const sourceSeconds=tf=>tf==="2H"?TF["1H"]:TF[tf];
+const historyWindow=tf=>(PAGE-1)*sourceSeconds(tf)*1000;
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const seriesKey=(contract,tf)=>"gate-usdt:"+contract+":"+tf;
 const contractOf=instrument=>String(instrument?.gateContract||instrument?.contract||"");
@@ -21,6 +22,13 @@ function normalize(raw){
  const row={t:Math.trunc(t),o:+o,h:+h,l:+l,c:+c,v:+(v??0),q:+(q??0)};
  if(!Number.isSafeInteger(row.t)||row.t<=0||![row.o,row.h,row.l,row.c,row.v,row.q].every(Number.isFinite)||row.o<=0||row.h<Math.max(row.o,row.c,row.l)||row.l>Math.min(row.o,row.c,row.h))return null;
  return row;
+}
+export function aggregateGateTwoHourCandles(input,now=Date.now()){
+ const source=merge((Array.isArray(input)?input:[]).map(normalize).filter(Boolean)),groups=new Map(),nowSeconds=Number(now)/1000;
+ for(const row of source){const start=Math.floor(row.t/7200)*7200;let group=groups.get(start);if(!group){group={first:null,second:null};groups.set(start,group);}if(row.t===start)group.first=row;else if(row.t===start+3600)group.second=row;}
+ const out=[];
+ for(const [start,group] of [...groups].sort((a,b)=>a[0]-b[0])){const first=group.first,second=group.second;if(first&&second)out.push({t:start,o:first.o,h:Math.max(first.h,second.h),l:Math.min(first.l,second.l),c:second.c,v:first.v+second.v,q:first.q+second.q});else if(first&&nowSeconds>=start&&nowSeconds<start+7200)out.push({...first,t:start});}
+ return out;
 }
 function merge(...sets){const map=new Map();for(const rows of sets)for(const row of rows||[])if(row)map.set(row.t,row);return [...map.values()].sort((a,b)=>a.t-b.t);}
 function gaps(rows,tf){const step=TF[tf],out=[];for(let i=1;i<rows.length;i++){const count=Math.round((rows[i].t-rows[i-1].t)/step)-1;if(count>0)out.push({from:rows[i-1].t+step,to:rows[i].t-step,count});}return out;}
@@ -198,11 +206,15 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   void prepareEmaDisplay(key,rows,tf,token,revision,symbol,contract).catch(error=>emit("ema-cache-background-failed",{symbol,timeframe:tf,error:String(error)}));
   return true;
  }
- async function fetchLatest(contract,tf){return (await request("/api/v4/futures/usdt/candlesticks",{contract,interval:WS_INTERVALS[tf],limit:PAGE},undefined,"latest")).map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);}
+ async function fetchLatest(contract,tf){
+  const sourceTf=tf==="2H"?"1H":tf,rows=(await request("/api/v4/futures/usdt/candlesticks",{contract,interval:WS_INTERVALS[sourceTf],limit:PAGE},undefined,"latest")).map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);
+  return tf==="2H"?aggregateGateTwoHourCandles(rows,Date.now()+serverOffset):rows;
+ }
  async function fetchHistory(contract,tf,start,end){
-  const from=Math.floor(align(start,tf)/1000),to=Math.floor(align(end,tf)/1000);
+  const sourceTf=tf==="2H"?"1H":tf,from=Math.floor(align(start,sourceTf)/1000),to=Math.floor(align(end,sourceTf)/1000);
   if(to<=from)return [];
-  return (await request("/api/v4/futures/usdt/candlesticks",{contract,interval:WS_INTERVALS[tf],from,to})).map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);
+  const rows=(await request("/api/v4/futures/usdt/candlesticks",{contract,interval:WS_INTERVALS[sourceTf],from,to})).map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);
+  return tf==="2H"?aggregateGateTwoHourCandles(rows,Date.now()+serverOffset):rows;
  }
  async function probeHistoryBoundary(contract,tf,key,oldest,meta){
   const step=TF[tf],span=100*step,firstFrom=Math.max(0,oldest-span),firstTo=oldest-1;
@@ -344,6 +356,11 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   let last=lastBySeries.get(key);
   if(last===undefined){const cached=await readSeries(key);last=cached.at(-1)?.t??0;lastBySeries.set(key,last);}
   rows=rows.filter(row=>!last||row.t>=last);if(!rows.length)return;let gap=false;for(const row of rows){if(last&&row.t>last+TF[tf])gap=true;if(row.t>last)last=row.t;}
+  if(tf==="1H"){
+   const sourceRows=merge(await readSeries(seriesKey(contract,"1H")),rows).slice(-8);
+   const derived=aggregateGateTwoHourCandles(sourceRows,Date.now()+serverOffset);
+   if(derived.length)void ingestRealtime(contract,"2H",derived,{...streamMeta,derivedFrom:"1H"}).catch(error=>emit("two-hour-aggregation-failed",{symbol:instrument.symbol,timeframe:"2H",error:String(error)}));
+  }
   const sourceTime=Number(streamMeta.pushTime)||Date.now()+serverOffset;
   lastBySeries.set(key,last);
   const activeToken=selectionToken;
