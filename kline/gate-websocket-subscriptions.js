@@ -1,6 +1,6 @@
 const WS_URL="wss://fx-ws.gateio.ws/v4/ws/usdt";
 const CHANNEL="futures.candlesticks",TICKER_CHANNEL="futures.tickers";
-const NATIVE_INTERVALS=Object.freeze([["30m","30m"],["1h","1H"],["4h","4H"],["8h","8H"]]);
+const NATIVE_INTERVALS=Object.freeze([["30m","30m"],["1h","1H"],["4h","4H"],["8h","8H"],["1d","D"]]);
 export const WS_SUBSCRIBE_ACK_TIMEOUT_MS=15000;
 const RECONNECT_BASE_MS=1000,RECONNECT_MAX_MS=30000,TICKER_STALE_MS=45000;
 export function websocketReconnectDelay(attempt){return Math.min(RECONNECT_MAX_MS,RECONNECT_BASE_MS*2**Math.min(5,Math.max(0,Number(attempt)||0)));}
