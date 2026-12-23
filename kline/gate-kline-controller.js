@@ -17,7 +17,7 @@ function align(ms,tf){const step=TF[tf]*1000;return Math.floor(ms/step)*step;}
 function normalize(raw){
  let t,o,h,l,c,v,q=0;
  if(Array.isArray(raw)){[t,v,c,h,l,o]=raw;}
- else if(raw&&typeof raw==="object"){t=raw.t??raw.ts??raw.timestamp;o=raw.o??raw.open;h=raw.h??raw.high;l=raw.l??raw.low;c=raw.c??raw.close;v=raw.v??raw.volume;q=raw.sum??raw.turnover??0;}
+ else if(raw&&typeof raw==="object"){t=raw.t??raw.ts??raw.timestamp;o=raw.o??raw.open;h=raw.h??raw.high;l=raw.l??raw.low;c=raw.c??raw.close;v=raw.v??raw.volume;q=raw.sum??raw.turnover??raw.q??0;}
  t=Number(t);if(t>1e12)t=Math.floor(t/1000);
  const row={t:Math.trunc(t),o:+o,h:+h,l:+l,c:+c,v:+(v??0),q:+(q??0)};
  if(!Number.isSafeInteger(row.t)||row.t<=0||![row.o,row.h,row.l,row.c,row.v,row.q].every(Number.isFinite)||row.o<=0||row.h<Math.max(row.o,row.c,row.l)||row.l>Math.min(row.o,row.c,row.h))return null;
