@@ -29,13 +29,13 @@ class FakeWebSocket{
  close(){this.readyState=3;this.onclose?.()}
 }
 function fakeTimers(){let next=1;return{setTimeout(){return next++},clearTimeout(){},setInterval(){return next++},clearInterval(){}}}
-test("shares the Gate WebSocket for all 55 K-line feeds and the 11 card tickers",()=>{
+test("shares the Gate WebSocket for all 66 K-line feeds and the 11 card tickers",()=>{
  FakeWebSocket.instances.length=0;const timers=fakeTimers(),updates=[];
  const instruments=Array.from({length:11},(_,index)=>({symbol:"S"+index,gateContract:"S"+index+"_USDT"}));
  const manager=createGateWebSocketSubscriptions({instruments,onTicker:(contract,row)=>updates.push([contract,row.last]),WebSocketImpl:FakeWebSocket,setTimeoutImpl:timers.setTimeout,clearTimeoutImpl:timers.clearTimeout,setIntervalImpl:timers.setInterval,clearIntervalImpl:timers.clearInterval});
  manager.start();const ws=FakeWebSocket.instances[0];ws.open();
  const ticker=ws.sent.find(message=>message.channel==="futures.tickers");
- assert.equal(ticker.payload.length,11);assert.equal(manager.state.subscriptions,55);assert.equal(manager.state.tickerSubscriptions,11);
+ assert.equal(ticker.payload.length,11);assert.equal(manager.state.subscriptions,66);assert.equal(manager.state.tickerSubscriptions,11);
  ws.message({id:ticker.id,channel:"futures.tickers",event:"subscribe",error:null,result:{status:"success"}});
  assert.equal(manager.state.tickerAcknowledged,true);
  ws.message({channel:"futures.tickers",event:"update",result:[{contract:"S0_USDT",last:"123",change_price:"3"}]});
