@@ -4,8 +4,8 @@ import { withKlineSeriesLock } from "./series-coordinator.js";
 import { isValidHistoryBoundaryProof } from "./history-boundary-proof.js";
 
 const API="https://api.gateio.ws";
-const WS_INTERVALS=Object.freeze({"30m":"30m","1H":"1h","4H":"4h","8H":"8h","D":"1d"});
-const TF=Object.freeze({"30m":1800,"1H":3600,"2H":7200,"4H":14400,"8H":28800,"D":86400});
+const WS_INTERVALS=Object.freeze({"15m":"15m","30m":"30m","1H":"1h","4H":"4h","8H":"8h","D":"1d"});
+const TF=Object.freeze({"15m":900,"30m":1800,"1H":3600,"2H":7200,"4H":14400,"8H":28800,"D":86400});
 const LABELS=Object.freeze(Object.keys(TF));
 const PAGE=2000,MAX_PAGES=1000,EMA_BUILD_VERSION=4;
 const sourceSeconds=tf=>tf==="2H"?TF["1H"]:TF[tf];
