@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EMA_PERIODS } from "../kline/ema-engine.js";
 import { buildGateEmaArrays, expectedGateCandleStart } from "../kline/gate-kline-controller.js";
-const TIMEFRAMES=["15m","30m","1H","4H","8H"];
-const STEP={"15m":900,"30m":1800,"1H":3600,"4H":14400,"8H":28800};
+const TIMEFRAMES=["30m","1H","2H","4H","8H"];
+const STEP={"30m":1800,"1H":3600,"2H":7200,"4H":14400,"8H":28800};
 
 test("unfinished Gate candles are excluded from EMA input for every native period",()=>{
  const now=Date.parse("2026-12-19T12:34:56Z");
