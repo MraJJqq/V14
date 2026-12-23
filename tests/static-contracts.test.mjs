@@ -18,14 +18,14 @@ test("V14 timeframe switching has no fade animation or 1.5-second delay",async()
  assert.doesNotMatch(branch,/is-symbol-transitioning|1500|setTimeout/);
  assert.match(runtime,/app\.classList\.add\("is-symbol-transitioning"\)/);
 });
-test("six selectable Gate periods include native daily data",async()=>{
+test("seven selectable Gate periods include native daily and 15m data",async()=>{
  const runtime=await read("modules/v14-runtime.js"),wheel=await read("modules/timeframe-switch/index.html"),logo=await read("modules/logo/logo.js");
- assert.match(runtime,/TIMEFRAMES=\["30m","1H","2H","4H","8H","D"\]/);
+ assert.match(runtime,/TIMEFRAMES=\["15m","30m","1H","2H","4H","8H","D"\]/);
  assert.match(wheel,/RAW=\['30m','1H','2H','4H','8H','D'\]/);
- assert.match(logo,/"8H":28800000/);assert.match(logo,/"D":86400000/);
+ assert.match(logo,/"15m":900000/);assert.match(logo,/"8H":28800000/);assert.match(logo,/"D":86400000/);
  assert.match(wheel,/RAW=\[[^\]]*'D'/);
  const controller=await read("kline/gate-kline-controller.js"),ws=await read("kline/gate-websocket-subscriptions.js");
- assert.match(controller,/"D":86400/);assert.match(controller,/"D":"1d"/);assert.match(ws,/\["1d","D"\]/);
+ assert.match(controller,/"15m":900/);assert.match(controller,/"15m":"15m"/);assert.match(ws,/\["15m","15m"\]/);assert.match(controller,/"D":86400/);assert.match(controller,/"D":"1d"/);assert.match(ws,/\["1d","D"\]/);
 });
 test("rolling cards preserve V14 paused-by-default behavior and all eleven instruments",async()=>{
  const cards=await read("cards/rolling-cards.js"),catalog=await read("modules/shared/instrument-catalog.js");
@@ -54,7 +54,7 @@ test("V14 Gate controller restores cross-tab request coordination and history pr
  const controller=await read("kline/gate-kline-controller.js"),scheduler=await read("kline/gate-request-scheduler.js"),locks=await read("kline/cross-tab-locks.js"),proof=await read("kline/history-boundary-proof.js");
  assert.match(controller,/requestGateJSON/);assert.match(controller,/withKlineSeriesLock\(key/);assert.match(controller,/probeHistoryBoundary/);assert.match(controller,/isValidHistoryBoundaryProof/);
  assert.match(scheduler,/DEFAULT_CONCURRENCY = 3/);assert.match(scheduler,/withCrossTabRequestCache/);assert.match(locks,/vegas-v14-coordination-locks/);
- assert.match(proof,/"2H":7200/);assert.match(proof,/"30m":1800/);
+ assert.match(proof,/"15m":900/);assert.match(proof,/"2H":7200/);assert.match(proof,/"30m":1800/);
 });
 test("V14 reconnect and page resume only resync the selected latest series",async()=>{
  const runtime=await read("modules/v14-runtime.js");
@@ -74,7 +74,7 @@ test("V14 Gate history boundary proof requires two empty windows and two rounds 
  const oldest=1800000000,firstFrom=oldest-90000,firstTo=oldest-1,secondTo=firstFrom-1,secondFrom=firstFrom-90000,now=Date.now();
  const make=timeframe=>({version:2,seriesKey:"gate-usdt:BTC_USDT:"+timeframe,timeframe,oldestTimestamp:oldest,method:"gate-api-empty-multi-window-confirmed",firstVerifiedAt:now-30000,verifiedAt:now,confirmationRounds:2,probeWindows:[{from:firstFrom,to:firstTo},{from:secondFrom,to:secondTo}],emptyWindows:2});
  assert.equal(isValidHistoryBoundaryProof(make("2H"),{key:"gate-usdt:BTC_USDT:2H",timeframe:"2H",oldestTimestamp:oldest,status:"gate-api-empty-multi-window-confirmed"}),true);
- assert.equal(isValidHistoryBoundaryProof(make("30m"),{key:"gate-usdt:BTC_USDT:30m",timeframe:"30m",oldestTimestamp:oldest,status:"gate-api-empty-multi-window-confirmed"}),true);
+ assert.equal(isValidHistoryBoundaryProof(make("30m"),{key:"gate-usdt:BTC_USDT:30m",timeframe:"30m",oldestTimestamp:oldest,status:"gate-api-empty-multi-window-confirmed"}),true);\n assert.equal(isValidHistoryBoundaryProof(make("15m"),{key:"gate-usdt:BTC_USDT:15m",timeframe:"15m",oldestTimestamp:oldest,status:"gate-api-empty-multi-window-confirmed"}),true);
  const invalid=make("2H");invalid.confirmationRounds=1;
  assert.equal(isValidHistoryBoundaryProof(invalid),false);
 });
