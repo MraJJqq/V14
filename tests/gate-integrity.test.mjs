@@ -24,10 +24,11 @@ test("Gate history candle arrays use the documented timestamp-volume-close-high-
 });
 test("all six selectable Gate intervals align to UTC boundaries",()=>{
  const now=Date.UTC(2026,11,19,12,34,56);
- for(const tf of ["15m","30m","1H","2H","4H","8H"]){
+ for(const tf of ["15m","30m","1H","2H","4H","8H","D"]){
   const step={ "15m":900,"30m":1800,"1H":3600,"2H":7200,"4H":14400,"8H":28800,"D":86400 }[tf];
-  assert.equal(alignGateCandleBoundary(now,tf)% (step*1000),0);
-  assert.equal(expectedGateCandleStart(tf,now)%step,0);
+  const offset=tf==="D"?8*3600:0;
+  assert.equal((alignGateCandleBoundary(now,tf)/1000+offset)%step,0);
+  assert.equal((expectedGateCandleStart(tf,now)+offset)%step,0);
  }
 });
 test("internal gap detector identifies missing native candles",()=>{
