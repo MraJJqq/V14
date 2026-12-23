@@ -9,7 +9,7 @@ test("subscribes every V14 instrument to five native Gate timeframe feeds",()=>{
  assert.equal(plan[0].contract,"S0_USDT");
  assert.equal(new Set(plan.map(item=>item.key)).size,55);
  assert.deepEqual([...new Set(plan.map(item=>item.timeframe))],["30m","1H","4H","8H","D"]);
- assert.deepEqual(plan.slice(0,4).map(item=>item.interval),["30m","1h","4h","8h","1d"]);
+ assert.deepEqual(plan.slice(0,5).map(item=>item.interval),["30m","1h","4h","8h","1d"]);
 });
 
 test("derives contract names from USDT symbols and deduplicates identical contracts",()=>{
