@@ -37,5 +37,5 @@ test("internal gap detector identifies missing native candles",()=>{
 test("Gate WebSocket plan subscribes all eleven instruments across five native feeds",()=>{
  const plan=buildGateSubscriptionPlan(INSTRUMENTS.map(x=>({...x,gateContract:GATE_CONTRACTS[x.symbol]})));
  assert.equal(plan.length,55);
- assert.deepEqual([...new Set(plan.map(x=>x.timeframe))],["30m","1H","4H","8H"]);
+ assert.deepEqual([...new Set(plan.map(x=>x.timeframe))],["30m","1H","4H","8H","D"]);
 });
