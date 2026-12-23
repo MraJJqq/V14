@@ -22,10 +22,10 @@ test("Gate history candle arrays use the documented timestamp-volume-close-high-
  const row=normalizeGateCandle(["1797638400","12","105","110","90","100"]);
  assert.deepEqual([row.t,row.o,row.h,row.l,row.c,row.v],[1797638400,100,110,90,105,12]);
 });
-test("all five selectable Gate intervals align to UTC boundaries",()=>{
+test("all six selectable Gate intervals align to UTC boundaries",()=>{
  const now=Date.UTC(2026,11,19,12,34,56);
  for(const tf of ["15m","30m","1H","2H","4H","8H"]){
-  const step={ "30m":1800,"1H":3600,"2H":7200,"4H":14400,"8H":28800,"D":86400 }[tf];
+  const step={ "15m":900,"30m":1800,"1H":3600,"2H":7200,"4H":14400,"8H":28800,"D":86400 }[tf];
   assert.equal(alignGateCandleBoundary(now,tf)% (step*1000),0);
   assert.equal(expectedGateCandleStart(tf,now)%step,0);
  }
@@ -34,7 +34,7 @@ test("internal gap detector identifies missing native candles",()=>{
  const rows=[{t:100000,o:1,h:1,l:1,c:1,v:0,q:0},{t:100000+3*3600,o:1,h:1,l:1,c:1,v:0,q:0}];
  assert.deepEqual(findGateCandleGaps(rows,"1H"),[{from:103600,to:107200,count:2}]);
 });
-test("Gate WebSocket plan subscribes all eleven instruments across five native feeds",()=>{
+test("Gate WebSocket plan subscribes all eleven instruments across six native feeds",()=>{
  const plan=buildGateSubscriptionPlan(INSTRUMENTS.map(x=>({...x,gateContract:GATE_CONTRACTS[x.symbol]})));
  assert.equal(plan.length,66);
  assert.deepEqual([...new Set(plan.map(x=>x.timeframe))],["15m","30m","1H","4H","8H","D"]);
