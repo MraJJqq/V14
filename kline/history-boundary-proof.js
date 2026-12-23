@@ -1,5 +1,5 @@
-const STEP = Object.freeze({ "15m":900, "30m":1800, "1H":3600, "2H":7200, "4H":14400, "8H":28800 });
-const OFFSET = Object.freeze({ "15m":0, "30m":0, "1H":0, "2H":0, "4H":0, "8H":0 });
+const STEP = Object.freeze({ "15m":900, "30m":1800, "1H":3600, "2H":7200, "4H":14400, "8H":28800, "D":86400 });
+const OFFSET = Object.freeze({ "15m":0, "30m":0, "1H":0, "2H":0, "4H":0, "8H":0, "D":28800 });
 
 export function isValidHistoryBoundaryProof(proof, { key = null, timeframe = null, oldestTimestamp = null, status = null } = {}) {
   if (!proof || (proof.version !== 1 && proof.version !== 2)) return false;
