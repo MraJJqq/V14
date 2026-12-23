@@ -4,8 +4,8 @@ import { withKlineSeriesLock } from "./series-coordinator.js";
 import { isValidHistoryBoundaryProof } from "./history-boundary-proof.js";
 
 const API="https://api.gateio.ws";
-const WS_INTERVALS=Object.freeze({"30m":"30m","1H":"1h","4H":"4h","8H":"8h"});
-const TF=Object.freeze({"30m":1800,"1H":3600,"2H":7200,"4H":14400,"8H":28800});
+const WS_INTERVALS=Object.freeze({"30m":"30m","1H":"1h","4H":"4h","8H":"8h","D":"1d"});
+const TF=Object.freeze({"30m":1800,"1H":3600,"2H":7200,"4H":14400,"8H":28800,"D":86400});
 const LABELS=Object.freeze(Object.keys(TF));
 const PAGE=2000,MAX_PAGES=1000,EMA_BUILD_VERSION=4;
 const sourceSeconds=tf=>tf==="2H"?TF["1H"]:TF[tf];
@@ -13,7 +13,7 @@ const historyWindow=tf=>(PAGE-1)*sourceSeconds(tf)*1000;
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const seriesKey=(contract,tf)=>"gate-usdt:"+contract+":"+tf;
 const contractOf=instrument=>String(instrument?.gateContract||instrument?.contract||"");
-function align(ms,tf){const step=TF[tf]*1000;return Math.floor(ms/step)*step;}
+function align(ms,tf){const step=TF[tf]*1000,offset=tf==="D"?8*3600000:0;return Math.floor((ms+offset)/step)*step-offset;}
 function normalize(raw){
  let t,o,h,l,c,v,q=0;
  if(Array.isArray(raw)){[t,v,c,h,l,o]=raw;}
@@ -32,8 +32,8 @@ export function aggregateGateTwoHourCandles(input,now=Date.now()){
 }
 function merge(...sets){const map=new Map();for(const rows of sets)for(const row of rows||[])if(row)map.set(row.t,row);return [...map.values()].sort((a,b)=>a.t-b.t);}
 function gaps(rows,tf){const step=TF[tf],out=[];for(let i=1;i<rows.length;i++){const count=Math.round((rows[i].t-rows[i-1].t)/step)-1;if(count>0)out.push({from:rows[i-1].t+step,to:rows[i].t-step,count});}return out;}
-function aligned(rows,tf){return rows.filter(row=>row.t%TF[tf]!==0).length;}
-function expected(tf,now){const step=TF[tf];return Math.floor(Math.floor(now/1000)/step)*step-step;}
+function aligned(rows,tf){const offset=tf==="D"?8*3600:0;return rows.filter(row=>(row.t+offset)%TF[tf]!==0).length;}
+function expected(tf,now){const step=TF[tf],offset=tf==="D"?8*3600:0;return Math.floor((Math.floor(now/1000)+offset)/step)*step-offset-step;}
 function closedRows(rows,tf,now){return rows.filter(row=>row.t+TF[tf]<=now/1000);}
 function emaArrays(rows,tf,now){
  const closed=closedRows(rows,tf,now),calculated=calculateVegasEma(closed),closedByTime=new Map(closed.map((row,index)=>[row.t,index])),out={};
