@@ -54,7 +54,7 @@ test("V14 Gate controller restores cross-tab request coordination and history pr
  const controller=await read("kline/gate-kline-controller.js"),scheduler=await read("kline/gate-request-scheduler.js"),locks=await read("kline/cross-tab-locks.js"),proof=await read("kline/history-boundary-proof.js");
  assert.match(controller,/requestGateJSON/);assert.match(controller,/withKlineSeriesLock\(key/);assert.match(controller,/probeHistoryBoundary/);assert.match(controller,/isValidHistoryBoundaryProof/);
  assert.match(scheduler,/DEFAULT_CONCURRENCY = 3/);assert.match(scheduler,/withCrossTabRequestCache/);assert.match(locks,/vegas-v14-coordination-locks/);
- assert.match(proof,/"15m":900/);assert.match(proof,/"2H":7200/);assert.match(proof,/"30m":1800/);
+ assert.match(proof,/"15m":900/);assert.match(proof,/"2H":7200/);assert.match(proof,/"30m":1800/);assert.match(proof,/"D":86400/);assert.match(proof,/"D":28800/);
 });
 test("V14 reconnect and page resume only resync the selected latest series",async()=>{
  const runtime=await read("modules/v14-runtime.js");
@@ -76,6 +76,7 @@ test("V14 Gate history boundary proof requires two empty windows and two rounds 
  assert.equal(isValidHistoryBoundaryProof(make("2H"),{key:"gate-usdt:BTC_USDT:2H",timeframe:"2H",oldestTimestamp:oldest,status:"gate-api-empty-multi-window-confirmed"}),true);
  assert.equal(isValidHistoryBoundaryProof(make("30m"),{key:"gate-usdt:BTC_USDT:30m",timeframe:"30m",oldestTimestamp:oldest,status:"gate-api-empty-multi-window-confirmed"}),true);
  assert.equal(isValidHistoryBoundaryProof(make("15m"),{key:"gate-usdt:BTC_USDT:15m",timeframe:"15m",oldestTimestamp:oldest,status:"gate-api-empty-multi-window-confirmed"}),true);
+ assert.equal(isValidHistoryBoundaryProof(make("D"),{key:"gate-usdt:BTC_USDT:D",timeframe:"D",oldestTimestamp:oldest,status:"gate-api-empty-multi-window-confirmed"}),true);
  const invalid=make("2H");invalid.confirmationRounds=1;
  assert.equal(isValidHistoryBoundaryProof(invalid),false);
 });
