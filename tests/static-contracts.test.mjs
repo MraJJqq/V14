@@ -21,9 +21,9 @@ test("V14 timeframe switching has no fade animation or 1.5-second delay",async()
 test("seven selectable Gate periods include native daily and 15m data",async()=>{
  const runtime=await read("modules/v14-runtime.js"),wheel=await read("modules/timeframe-switch/index.html"),logo=await read("modules/logo/logo.js");
  assert.match(runtime,/TIMEFRAMES=\["15m","30m","1H","2H","4H","8H","D"\]/);
- assert.match(wheel,/RAW=\['30m','1H','2H','4H','8H','D'\]/);
+ assert.match(wheel,/RAW=\['15m','30m','1H','2H','4H','8H','D'\]/);
  assert.match(logo,/"15m":900000/);assert.match(logo,/"8H":28800000/);assert.match(logo,/"D":86400000/);
- assert.match(wheel,/RAW=\[[^\]]*'D'/);
+ assert.match(wheel,/RAW=\[[^\]]*'D'/);assert.match(wheel,/height:calc\(var\(--ch\)\*8\.96\)/);assert.match(wheel,/line-height:1\.2;padding:0 \.08em;overflow:visible/);
  const controller=await read("kline/gate-kline-controller.js"),ws=await read("kline/gate-websocket-subscriptions.js");
  assert.match(controller,/"15m":900/);assert.match(controller,/"15m":"15m"/);assert.match(ws,/\["15m","15m"\]/);assert.match(controller,/"D":86400/);assert.match(controller,/"D":"1d"/);assert.match(ws,/\["1d","D"\]/);
 });
@@ -74,7 +74,8 @@ test("V14 Gate history boundary proof requires two empty windows and two rounds 
  const oldest=1800000000,firstFrom=oldest-90000,firstTo=oldest-1,secondTo=firstFrom-1,secondFrom=firstFrom-90000,now=Date.now();
  const make=timeframe=>({version:2,seriesKey:"gate-usdt:BTC_USDT:"+timeframe,timeframe,oldestTimestamp:oldest,method:"gate-api-empty-multi-window-confirmed",firstVerifiedAt:now-30000,verifiedAt:now,confirmationRounds:2,probeWindows:[{from:firstFrom,to:firstTo},{from:secondFrom,to:secondTo}],emptyWindows:2});
  assert.equal(isValidHistoryBoundaryProof(make("2H"),{key:"gate-usdt:BTC_USDT:2H",timeframe:"2H",oldestTimestamp:oldest,status:"gate-api-empty-multi-window-confirmed"}),true);
- assert.equal(isValidHistoryBoundaryProof(make("30m"),{key:"gate-usdt:BTC_USDT:30m",timeframe:"30m",oldestTimestamp:oldest,status:"gate-api-empty-multi-window-confirmed"}),true);\n assert.equal(isValidHistoryBoundaryProof(make("15m"),{key:"gate-usdt:BTC_USDT:15m",timeframe:"15m",oldestTimestamp:oldest,status:"gate-api-empty-multi-window-confirmed"}),true);
+ assert.equal(isValidHistoryBoundaryProof(make("30m"),{key:"gate-usdt:BTC_USDT:30m",timeframe:"30m",oldestTimestamp:oldest,status:"gate-api-empty-multi-window-confirmed"}),true);
+ assert.equal(isValidHistoryBoundaryProof(make("15m"),{key:"gate-usdt:BTC_USDT:15m",timeframe:"15m",oldestTimestamp:oldest,status:"gate-api-empty-multi-window-confirmed"}),true);
  const invalid=make("2H");invalid.confirmationRounds=1;
  assert.equal(isValidHistoryBoundaryProof(invalid),false);
 });
