@@ -7,17 +7,17 @@
 <style>
 html,body{margin:0;height:100%;background:transparent!important;overflow:hidden;-webkit-text-size-adjust:100%;text-size-adjust:100%;pointer-events:none;-webkit-user-select:none;user-select:none;font-family:-apple-system,"SF Pro Display","Helvetica Neue",Arial,sans-serif}
 :root{color-scheme:dark;--ch:clamp(34px,7vmin,72px);--cw:calc(var(--ch)*1.8)}
-#wheel{position:fixed;left:0;bottom:0;width:var(--cw);height:calc(var(--ch)*7.68);perspective:calc(var(--ch)*10);touch-action:none;pointer-events:auto;cursor:grab}
+#wheel{position:fixed;left:0;bottom:0;width:var(--cw);height:calc(var(--ch)*8.96);perspective:calc(var(--ch)*10);touch-action:none;pointer-events:auto;cursor:grab}
 .card{position:absolute;left:0;top:50%;width:var(--cw);height:var(--ch);margin-top:calc(var(--ch)/-2);
 box-sizing:border-box;display:flex;align-items:center;justify-content:center;
-color:#8b919c;font-weight:700;font-size:calc(var(--ch)*.66);letter-spacing:.03em;will-change:transform,opacity}
+color:#8b919c;font-weight:700;font-size:calc(var(--ch)*.66);line-height:1.2;padding:0 .08em;overflow:visible;letter-spacing:.03em;will-change:transform,opacity}
 </style>
 </head>
 <body>
 <div id="wheel"></div>
 <script>
 (function(){
-var P=['𝟑𝟎𝐦','𝟏𝐇','𝟐𝐇','𝟒𝐇','𝟖𝐇','𝐃'],RAW=['30m','1H','2H','4H','8H','D'],N=P.length;
+var P=['𝟏𝟓𝐦','𝟑𝟎𝐦','𝟏𝐇','𝟐𝐇','𝟒𝐇','𝟖𝐇','𝐃'],RAW=['15m','30m','1H','2H','4H','8H','D'],N=P.length;
 var wheel=document.getElementById('wheel');
 var cards=P.map(function(t){var d=document.createElement('div');d.className='card';d.textContent=t;wheel.appendChild(d);return d});
 var pos=0,vel=0,target=null,drag=false,lastY=0,lastT=0,moved=0,tapCard=-1,idle=0,ch=40,pitch=50,cur=0;
