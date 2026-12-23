@@ -2,9 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import {
- normalizeGateCandle, findGateCandleGaps, expectedGateCandleStart, buildGateEmaArrays
+ normalizeGateCandle, aggregateGateTwoHourCandles, findGateCandleGaps, expectedGateCandleStart, buildGateEmaArrays
 } from "../kline/gate-kline-controller.js";
 
+test("2H aggregation uses UTC+8 even-hour boundaries and exact OHLCV sums",()=>{const start=Date.UTC(2026,11,23,0,0,0)/1000,first={t:start,o:100,h:115,l:95,c:110,v:4,q:400},second={t:start+3600,o:110,h:130,l:90,c:120,v:5,q:500};assert.deepEqual(aggregateGateTwoHourCandles([first,second],(start+5400)*1000),[{t:start,o:100,h:130,l:90,c:120,v:9,q:900}]);assert.equal(aggregateGateTwoHourCandles([first,second],(start+5400)*1000)[0].t%7200,0);});
+test("2H displays and updates from first live 1H half",()=>{const start=Date.UTC(2026,11,23,0,0,0)/1000,first={t:start,o:100,h:110,l:95,c:105,v:2,q:200};assert.deepEqual(aggregateGateTwoHourCandles([first],(start+1800)*1000),[{...first}]);const updated={...first,h:115,c:108,v:4,q:432};assert.deepEqual(aggregateGateTwoHourCandles([updated],(start+2400)*1000),[{...updated}]);});
+test("2H stays provisional during second hour and merges only when both 1H halves exist",()=>{const start=Date.UTC(2026,11,23,0,0,0)/1000,first={t:start,o:100,h:110,l:95,c:105,v:2,q:200},second={t:start+3600,o:105,h:112,l:99,c:108,v:3,q:300};assert.deepEqual(aggregateGateTwoHourCandles([first],(start+5400)*1000),[{...first}]);assert.equal(aggregateGateTwoHourCandles([second],(start+5400)*1000).length,0);assert.deepEqual(aggregateGateTwoHourCandles([first,second],(start+5400)*1000),[{t:start,o:100,h:112,l:95,c:108,v:5,q:500}]);assert.equal(aggregateGateTwoHourCandles([first],(start+7200)*1000).length,0);});
 test("Gate WebSocket candle objects normalize correctly",()=>{
  const row=normalizeGateCandle({t:1797638400,o:"10",h:"12",l:"9",c:"11",v:"4",sum:"44"});
  assert.deepEqual([row.t,row.o,row.h,row.l,row.c,row.v,row.q],[1797638400,10,12,9,11,4,44]);
