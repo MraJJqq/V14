@@ -64,6 +64,7 @@ export function createGateTradFiRestAdapter({
   let timer = null;
   let cycle = Promise.resolve();
   let generation = 0;
+  const latestCandleAt = new Map();
 
   async function get(path, params = {}) {
     const url = new URL(API_BASE + path);
@@ -116,7 +117,14 @@ export function createGateTradFiRestAdapter({
       })().catch(error => onError({ symbol, kind: "ticker", error })));
       for (const timeframe of Object.keys(TIMEFRAME_TYPES)) {
         tasks.push((async () => {
-          const candles = await fetchCandles(symbol, timeframe, { limit: 500 });
+          const key = symbol + "|" + timeframe;
+          const previous = latestCandleAt.get(key) || 0;
+          const step = timeframe === "1H" ? 3600 : timeframe === "4H" ? 14400 : 86400;
+          const candles = await fetchCandles(symbol, timeframe, {
+            beginTime: previous ? Math.max(0, previous - step) : undefined,
+            limit: previous ? 5 : 500
+          });
+          if (candles.length) latestCandleAt.set(key, Math.max(previous, candles[candles.length - 1].t));
           if (!destroyed && run === generation) onCandles({ symbol, timeframe, candles });
         })().catch(error => onError({ symbol, timeframe, kind: "candles", error })));
       }
