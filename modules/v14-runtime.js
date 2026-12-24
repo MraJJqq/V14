@@ -169,7 +169,7 @@ async function beginTransition(target){
   return;
  }
  app.classList.add("is-symbol-transitioning");
- if(symbolChanged)sendLogoSymbol(next.symbolIndex);
+ if(symbolChanged){sendLogoSymbol(next.symbolIndex);sendTimeframeState(timeframe);}
  transitionTimer=setTimeout(async()=>{
   transitionTimer=null;if(destroyed||hidden()||run!==transitionRun)return;
   logoIndex=next.symbolIndex;
@@ -247,6 +247,7 @@ async function boot(){
   const initial=selectedIndex>=0?selectedIndex:sessionQueue.findIndex(item=>supported.some(x=>x.symbol===item.symbol));
   if(initial>=0){
    logoIndex=initial;const item=sessionQueue[initial];
+   if(item.timeframes&&!item.timeframes.includes(timeframe)){timeframe="1H";try{localStorage.setItem(STORAGE,timeframe)}catch{}}
    if(controllerState().contract!==GATE_CONTRACTS[item.symbol]&&!hidden()){drawingTools.setSymbol(item.symbol);await selectSymbol(item.symbol);}
   }
   controllerReady=true;
