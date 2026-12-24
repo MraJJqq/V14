@@ -222,17 +222,26 @@ async function boot(){
  startMarketSubscriptions();
  try{
   await controller.initialize();
-  let supported=INSTRUMENTS;
+  const cryptoInstruments=INSTRUMENTS.filter(item=>item.marketDataSource!=="gate-tradfi");
+  const forexInstruments=INSTRUMENTS.filter(item=>item.marketDataSource==="gate-tradfi");
+  let supportedCrypto=cryptoInstruments,supportedForex=forexInstruments;
   try{
    const response=await fetch("https://api.gateio.ws/api/v4/futures/usdt/contracts",{cache:"no-store",headers:{Accept:"application/json"}});
    if(!response.ok)throw new Error("Gate contracts HTTP "+response.status);
    const rows=await response.json();if(!Array.isArray(rows))throw new Error("Gate contracts payload invalid");
    const available=new Set(rows.map(item=>String(item.name||"")));
-   supported=INSTRUMENTS.filter(item=>available.has(GATE_CONTRACTS[item.symbol]));
-   const unsupported=INSTRUMENTS.filter(item=>!available.has(GATE_CONTRACTS[item.symbol]));
-   if(unsupported.length)console.warn("[V14] Gate unsupported contracts",unsupported.map(x=>GATE_CONTRACTS[x.symbol]));
-   if(!supported.length)throw new Error("Gate returned no configured contracts");
-  }catch(error){console.warn("[V14] Gate contract-list validation unavailable; using configured contracts",String(error));supported=INSTRUMENTS;}
+   supportedCrypto=cryptoInstruments.filter(item=>available.has(GATE_CONTRACTS[item.symbol]));
+   const unsupported=cryptoInstruments.filter(item=>!available.has(GATE_CONTRACTS[item.symbol]));
+   if(unsupported.length)console.warn("[V14] Gate unsupported futures contracts",unsupported.map(x=>GATE_CONTRACTS[x.symbol]));
+  }catch(error){console.warn("[V14] Gate futures contract-list validation unavailable; using configured crypto contracts",String(error));}
+  try{
+   const rows=await forexAdapter.fetchSymbols(),available=new Map(rows.map(item=>[item.symbol,item]));
+   supportedForex=forexInstruments.filter(item=>available.has(item.contract)&&available.get(item.contract).status!=="closed");
+   const unsupported=forexInstruments.filter(item=>!supportedForex.includes(item));
+   if(unsupported.length)console.warn("[V14] Gate TradFi symbols unavailable",unsupported.map(item=>item.contract));
+  }catch(error){console.warn("[V14] Gate TradFi symbol-list validation unavailable; using configured forex symbols",String(error));}
+  const supported=[...supportedCrypto,...supportedForex];
+  if(!supported.length)throw new Error("Gate returned no configured V14 instruments");
   activeUniverse=supported.map(item=>Object.freeze({...item,gateContract:GATE_CONTRACTS[item.symbol]}));
   const selectedIndex=sessionQueue.findIndex(item=>GATE_CONTRACTS[item.symbol]===controllerState().contract&&supported.some(x=>x.symbol===item.symbol));
   const initial=selectedIndex>=0?selectedIndex:sessionQueue.findIndex(item=>supported.some(x=>x.symbol===item.symbol));
