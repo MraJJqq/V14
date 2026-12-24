@@ -196,7 +196,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   const key=keyFor(contract,tf),previousActiveKey=activeKey;
   activeKey=key;activeRows=rows;activeMeta=meta;activeVerified=verified;
   setHotSeries(key,rows);if(meta)touchCache(hotMetaCache,key,meta);
-  const now=Date.now()+serverOffset,check=checkIntegrity(rows,tf,now),revision=(emaBuildVersion.get(key)||0)+1;
+  const now=Date.now()+serverOffset,check=checkIntegrity(contract,rows,tf,now),revision=(emaBuildVersion.get(key)||0)+1;
   emaBuildVersion.set(key,revision);
   // K-line cache is the first display source; EMA verification/rebuild never blocks it.
   view.setCandles(rows);
@@ -252,7 +252,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
    let rows=await readSeries(key),meta=await readMeta(key);
    const latest=await retry(()=>fetchLatest(contractOf(instrument),tf));
    rows=merge(rows,latest);if(latest.length){await writeRows(key,latest,"rest-latest",requestStartedAt);rows=await readSeries(key);lastBySeries.set(key,rows.at(-1)?.t??0);}
-   if(current.symbol===instrument.symbol&&current.contract===contractOf(instrument)&&current.timeframe===tf){const liveMeta=await readMeta(key),liveCheck=checkIntegrity(rows,tf,Date.now()+serverOffset);await applyView(rows,liveMeta,Boolean(liveMeta?.historyBoundaryReached&&liveCheck.ok&&isValidHistoryBoundaryProof(liveMeta.historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:rows[0]?.t??null,status:liveMeta.historyBoundaryStatus})),requestSelectionToken,instrument.symbol,contractOf(instrument),tf);}
+   if(current.symbol===instrument.symbol&&current.contract===contractOf(instrument)&&current.timeframe===tf){const liveMeta=await readMeta(key),liveCheck=checkIntegrity(contract,rows,tf,Date.now()+serverOffset);await applyView(rows,liveMeta,Boolean(liveMeta?.historyBoundaryReached&&liveCheck.ok&&isValidHistoryBoundaryProof(liveMeta.historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:rows[0]?.t??null,status:liveMeta.historyBoundaryStatus})),requestSelectionToken,instrument.symbol,contractOf(instrument),tf);}
    let pageCount=0,historyBoundaryProof=meta?.historyBoundaryProof||null,historyBoundaryStatus=meta?.historyBoundaryStatus||null,boundaryCandidate=meta?.historyBoundaryCandidate||null,boundaryPending=false;
    let historyBoundaryReached=meta?.historyBoundaryReached===true&&isValidHistoryBoundaryProof(historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:rows[0]?.t??null,status:historyBoundaryStatus})&&!forceHistory;
    if(forceHistory){historyBoundaryProof=null;historyBoundaryStatus=null;boundaryCandidate=null;}
@@ -294,7 +294,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
    }
    await writeRows(key,rows,"rest-repair",requestStartedAt);
    rows=await readSeries(key);lastBySeries.set(key,rows.at(-1)?.t??0);
-   const result=checkIntegrity(rows,tf,Date.now()+serverOffset);
+   const result=checkIntegrity(contract,rows,tf,Date.now()+serverOffset);
    const complete=result.ok&&historyBoundaryReached&&isValidHistoryBoundaryProof(historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:rows[0]?.t??null,status:historyBoundaryStatus});
    const closed=closedRows(rows,tf,Date.now()+serverOffset);
    await writeMeta(key,{complete,historyBoundaryReached:complete,historyBoundaryProof:complete?historyBoundaryProof:null,historyBoundaryStatus:complete?historyBoundaryStatus:"not-yet-confirmed",historyBoundaryCandidate:boundaryCandidate,candleCount:rows.length,oldestTimestamp:rows[0]?.t??null,newestTimestamp:rows.at(-1)?.t??null,historyBarsAvailable:rows.length,closedCount:closed.length,emaReady:closed.length>=676,checkedAt:Date.now(),gapCount:result.gaps.length,misalignedCount:result.misaligned,latest:result.latest,expected:result.expected,lag:result.lag,pages:pageCount,integrityPending:false});
@@ -330,7 +330,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
      return {loaded:probe.rows.length,total:expanded.length};
     }
     if(probe.proof){
-     const latestRows=await readSeries(key),check=checkIntegrity(latestRows,tf,Date.now()+serverOffset);
+     const latestRows=await readSeries(key),check=checkIntegrity(contract,latestRows,tf,Date.now()+serverOffset);
      await writeMeta(key,{historyBoundaryReached:true,historyBoundaryProof:probe.proof,historyBoundaryStatus:probe.status,complete:check.ok,candleCount:latestRows.length,oldestTimestamp:latestRows[0]?.t??null,newestTimestamp:latestRows.at(-1)?.t??null,checkedAt:Date.now()});
      emit("history-edge-exhausted",{symbol,timeframe:tf,oldestTimestamp:oldest});
      return {loaded:0,boundary:true};
@@ -355,14 +355,14 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   const token=++selectionToken;current={symbol,contract,timeframe:tf};const key=keyFor(contract,tf);
   try{
    const [cached,meta]=await Promise.all([readSeries(key),readMeta(key)]);if(token!==selectionToken)return false;
-   const quick=checkIntegrity(cached,tf,Date.now()+serverOffset),verified=Boolean(meta?.historyBoundaryReached&&quick.ok&&isValidHistoryBoundaryProof(meta.historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:cached[0]?.t??null,status:meta.historyBoundaryStatus}));
+   const quick=checkIntegrity(contract,cached,tf,Date.now()+serverOffset),verified=Boolean(meta?.historyBoundaryReached&&quick.ok&&isValidHistoryBoundaryProof(meta.historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:cached[0]?.t??null,status:meta.historyBoundaryStatus}));
    await applyView(cached,meta,verified,token,symbol,contract,tf);if(token!==selectionToken)return false;emit("cache-shown",{symbol,timeframe:tf,count:cached.length,verified});
    void repairSeries(instrument,tf).then(async rows=>{
     if(token!==selectionToken||current.symbol!==symbol||current.contract!==contract||current.timeframe!==tf)return;
     const latestMeta=await readMeta(key);await applyView(rows,latestMeta,Boolean(latestMeta?.historyBoundaryReached&&isValidHistoryBoundaryProof(latestMeta.historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:rows[0]?.t??null,status:latestMeta.historyBoundaryStatus})),token,symbol,contract,tf);
    }).catch(error=>{if(token===selectionToken)emit("selection-repair-pending",{symbol,timeframe:tf,error:String(error)});});
    return true;
-  }catch(error){if(token===selectionToken){const rows=await readSeries(key).catch(()=>[]);const meta=await readMeta(key).catch(()=>null);const quick=checkIntegrity(rows,tf,Date.now()+serverOffset),cachedVerified=Boolean(meta?.historyBoundaryReached&&quick.ok&&isValidHistoryBoundaryProof(meta.historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:rows[0]?.t??null,status:meta.historyBoundaryStatus}));await applyView(rows,meta,cachedVerified,token,symbol,contract,tf);emit("selection-failed",{symbol,timeframe:tf,error:String(error)});}return false;}
+  }catch(error){if(token===selectionToken){const rows=await readSeries(key).catch(()=>[]);const meta=await readMeta(key).catch(()=>null);const quick=checkIntegrity(contract,rows,tf,Date.now()+serverOffset),cachedVerified=Boolean(meta?.historyBoundaryReached&&quick.ok&&isValidHistoryBoundaryProof(meta.historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:rows[0]?.t??null,status:meta.historyBoundaryStatus}));await applyView(rows,meta,cachedVerified,token,symbol,contract,tf);emit("selection-failed",{symbol,timeframe:tf,error:String(error)});}return false;}
  }
  async function ingestRealtimeNow(contract,tf,incoming,streamMeta={}){
   if(destroyed||!LABELS.includes(tf)||!Array.isArray(incoming)||!incoming.length)return;
@@ -430,7 +430,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   if(latest.length)await writeRows(key,latest,"rest-resync-latest",requestStartedAt);
   const rows=await readSeries(key),meta=await readMeta(key);
   lastBySeries.set(key,rows.at(-1)?.t??0);
-  const check=checkIntegrity(rows,tf,Date.now()+serverOffset);
+  const check=checkIntegrity(contract,rows,tf,Date.now()+serverOffset);
   const proofValid=Boolean(meta?.historyBoundaryReached&&isValidHistoryBoundaryProof(meta.historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:rows[0]?.t??null,status:meta.historyBoundaryStatus}));
   if(token===selectionToken&&current.symbol===item.symbol&&current.contract===contractOf(item)&&current.timeframe===tf){
    await applyView(rows,meta,proofValid&&check.ok,token,item.symbol,contractOf(item),tf);
@@ -444,7 +444,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   const job=(async()=>{let next=options;do{for(const item of next.instruments||instruments){for(const tf of (item.timeframes||LABELS)){if(destroyed||isHidden())return;if(next.skipActive!==false&&item.symbol===current.symbol&&tf===current.timeframe)continue;try{await repairSeries(item,tf);}catch(error){console.warn("[V13 Gate background repair]",item.symbol,tf,error);}await delay(120);}}next=universeRepairAgain;universeRepairAgain=null;}while(next&&!destroyed&&!isHidden());})().finally(()=>{if(universeRepairPromise===job)universeRepairPromise=null;});
   universeRepairPromise=job;return job;
  }
- async function exportDiagnostics(){const entries=[];for(const item of instruments)for(const tf of (item.timeframes||LABELS)){const key=keyFor(contractOf(item),tf),[rows,meta]=await Promise.all([readSeries(key),readMeta(key)]);entries.push({symbol:item.symbol,contract:contractOf(item),timeframe:tf,count:rows.length,integrity:checkIntegrity(rows,tf,Date.now()+serverOffset),meta});}return {source:"Gate USDT-FUTURES",serverOffset,diagnostics,series:entries};}
+ async function exportDiagnostics(){const entries=[];for(const item of instruments)for(const tf of (item.timeframes||LABELS)){const key=keyFor(contractOf(item),tf),[rows,meta]=await Promise.all([readSeries(key),readMeta(key)]);entries.push({symbol:item.symbol,contract:contractOf(item),timeframe:tf,count:rows.length,integrity:checkIntegrity(contract,rows,tf,Date.now()+serverOffset),meta});}return {source:"Gate USDT-FUTURES",serverOffset,diagnostics,series:entries};}
  async function isSeriesComplete(instrument,tf){
   if(!LABELS.includes(tf))return false;
   const key=keyFor(contractOf(instrument),tf),[meta,count]=await Promise.all([readMeta(key),countSeriesRows(key)]);
