@@ -33,12 +33,19 @@ export function aggregateGateTwoHourCandles(input,now=Date.now()){
  return out;
 }
 function merge(...sets){const map=new Map();for(const rows of sets)for(const row of rows||[])if(row)map.set(row.t,row);return [...map.values()].sort((a,b)=>a.t-b.t);}
+function isTradFiHoliday(year,month,date){
+ if((month===12&&date===25)||(month===1&&date===1))return true;
+ const a=year%19,b=Math.floor(year/100),c=year%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3);
+ const h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451);
+ const easterMonth=Math.floor((h+l-7*m+114)/31),easterDay=(h+l-7*m+114)%31+1;
+ const goodFriday=new Date(Date.UTC(year,easterMonth-1,easterDay-2));
+ return goodFriday.getUTCMonth()+1===month&&goodFriday.getUTCDate()===date;
+}
 function isTradFiMarketOpenAt(timestamp){
- const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(timestamp*1000));
+ const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(timestamp*1000));
  const values=Object.fromEntries(parts.map(part=>[part.type,part.value]));
  const day=({Sun:0,Mon:1,Tue:2,Wed:3,Thu:4,Fri:5,Sat:6})[values.weekday],minute=Number(values.hour)*60+Number(values.minute);
- const month=Number(values.month),date=Number(values.day);
- if((month===12&&date===25)||(month===1&&date===1))return false;
+ if(isTradFiHoliday(Number(values.year),Number(values.month),Number(values.day)))return false;
  return day>=1&&day<=4 || day===5&&minute<17*60 || day===0&&minute>=17*60;
 }
 function gaps(rows,tf,tradfi=false,offset=tf==="D"?8*3600:0){
@@ -396,6 +403,7 @@ export function createGateKlineController({view,instruments,dataSources={},isHid
   if(destroyed||!LABELS.includes(tf)||!Array.isArray(incoming)||!incoming.length)return;
   const instrument=instruments.find(item=>contractOf(item)===contract);if(!instrument)return;
   const key=keyFor(contract,tf);let rows=incoming.map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);if(!rows.length)return;
+  if(isTradFiInstrument(instrument))alignmentOffsets.set(contract+"|"+tf,(TF[tf]-(rows.at(-1).t%TF[tf]))%TF[tf]);
   if(streamMeta.source==="rest-poll")diagnostics.restCandles=(diagnostics.restCandles||0)+rows.length;else diagnostics.wsCandles+=rows.length;
   let last=lastBySeries.get(key);
   if(last===undefined){const cached=await readSeries(key);last=cached.at(-1)?.t??0;lastBySeries.set(key,last);}
