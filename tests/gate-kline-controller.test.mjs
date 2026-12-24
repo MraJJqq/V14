@@ -39,7 +39,7 @@ test("left-edge history pagination loads older Gate candles incrementally withou
  const view=await readFile(new URL("../kline/v14-kline-view.js",import.meta.url),"utf8");
  const runtime=await readFile(new URL("../modules/v14-runtime.js",import.meta.url),"utf8");
  assert.match(controller,/async function loadOlderHistory\(\)/);
- assert.match(controller,/oldest-PAGE\*TF\[tf\]/);
+ assert.match(controller,/oldest-\(isTradFiInstrument\(instrument\)\?TRADFI_PAGE:PAGE\)\*TF\[tf\]/);
  assert.match(controller,/fetchHistory\(contract,tf,start,end\)/);
  assert.match(controller,/history-edge-loaded/);
  assert.match(controller,/history-edge-exhausted/);
