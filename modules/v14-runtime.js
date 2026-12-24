@@ -236,7 +236,7 @@ async function boot(){
   }catch(error){console.warn("[V14] Gate futures contract-list validation unavailable; using configured crypto contracts",String(error));}
   try{
    const rows=await forexAdapter.fetchSymbols(),available=new Map(rows.map(item=>[item.symbol,item]));
-   supportedForex=forexInstruments.filter(item=>available.has(item.contract)&&available.get(item.contract).status!=="closed");
+   supportedForex=forexInstruments.filter(item=>available.has(item.contract));
    const unsupported=forexInstruments.filter(item=>!supportedForex.includes(item));
    if(unsupported.length)console.warn("[V14] Gate TradFi symbols unavailable",unsupported.map(item=>item.contract));
   }catch(error){console.warn("[V14] Gate TradFi symbol-list validation unavailable; using configured forex symbols",String(error));}
