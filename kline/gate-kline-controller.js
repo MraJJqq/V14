@@ -212,7 +212,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
    const source=dataSources["gate-tradfi"];
    if(!source?.fetchCandles)throw new Error("Gate TradFi data source unavailable");
    const rows=(await source.fetchCandles(instrument.symbol,tf,{limit:TRADFI_PAGE})).map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);
-   if(rows.length)alignmentOffsets.set(contract+"|"+tf,rows.at(-1).t%TF[tf]);
+   if(rows.length)alignmentOffsets.set(contract+"|"+tf,(TF[tf]-(rows.at(-1).t%TF[tf]))%TF[tf]);
    return rows;
   }
   const sourceTf=tf==="2H"?"1H":tf,rows=(await request("/api/v4/futures/usdt/candlesticks",{contract,interval:WS_INTERVALS[sourceTf],limit:PAGE},undefined,"latest")).map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);
@@ -245,7 +245,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   return {candidate:{version:1,seriesKey:key,timeframe:tf,oldestTimestamp:oldest,firstCheckedAt:same?previous.firstCheckedAt:now,probeWindows},pending:true};
  }
  async function repairSeries(instrument,tf,{forceHistory=false,managed=false}={}){
-  if(destroyed)throw new Error("controller destroyed");const key=keyFor(contractOf(instrument),tf);
+  if(destroyed)throw new Error("controller destroyed");if(Array.isArray(instrument.timeframes)&&!instrument.timeframes.includes(tf))throw new TypeError("Unsupported instrument timeframe");const key=keyFor(contractOf(instrument),tf);
   if(repairing.has(key))return repairing.get(key);
   const job=withKlineSeriesLock(key,async()=>{
    const requestSelectionToken=selectionToken;await refreshServerTimeIfStale();const requestStartedAt=Date.now()+serverOffset;diagnostics.repairs++;
@@ -281,7 +281,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
     
     if(pageCount>=MAX_PAGES&&!historyBoundaryReached)throw new Error("历史分页达到安全上限，未确认最早边界");
    }
-   const missing=gaps(rows,tf);
+   const missing=gaps(rows,tf,isTradFiInstrument(instrument),alignmentOffset(contractOf(instrument),tf));
    for(const gap of missing){
     let end=(gap.to+TF[tf])*1000,lower=gap.from*1000-TF[tf]*1000,attempt=0;
     while(end>lower&&attempt++<MAX_PAGES&&!isHidden()&&!destroyed){
@@ -371,7 +371,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   if(streamMeta.source==="rest-poll")diagnostics.restCandles=(diagnostics.restCandles||0)+rows.length;else diagnostics.wsCandles+=rows.length;
   let last=lastBySeries.get(key);
   if(last===undefined){const cached=await readSeries(key);last=cached.at(-1)?.t??0;lastBySeries.set(key,last);}
-  rows=rows.filter(row=>!last||row.t>=last);if(!rows.length)return;let gap=false;for(const row of rows){if(last&&row.t>last+TF[tf])gap=true;if(row.t>last)last=row.t;}
+  rows=rows.filter(row=>!last||row.t>=last);if(!rows.length)return;let gap=false;for(const row of rows){if(last&&row.t>last+TF[tf]&&gaps([{t:last},{t:row.t}],tf,isTradFiInstrument(instrument),alignmentOffset(contract,tf)).length)gap=true;if(row.t>last)last=row.t;}
   if(tf==="1H"){
    const sourceRows=merge(await readSeries(keyFor(contract,"1H")),rows).slice(-8);
    const derived=aggregateGateTwoHourCandles(sourceRows,Date.now()+serverOffset);
