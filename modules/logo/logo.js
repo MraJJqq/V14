@@ -56,7 +56,7 @@ function renderCountdown(){
  if(instrument?.marketDataSource==="gate-tradfi"){
   const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",timeZoneName:"shortOffset"}).formatToParts(new Date(now));
   const zone=parts.find(part=>part.type==="timeZoneName")?.value||"GMT-5";
-  const match=zone.match(/GMT([+-])(\\d{1,2})(?::(\\d{2}))?/);
+  const match=zone.match(/GMT([+-])(\d{1,2})(?::(\d{2}))?/);
   const nyOffsetMinutes=match?(match[1]==="-"?-1:1)*(Number(match[2])*60+Number(match[3]||0)):-300;
   const gateOffsetMs=(7*3600+nyOffsetMinutes*60)*1000;
   nextClose=(Math.floor((now+gateOffsetMs)/intervalMs)+1)*intervalMs-gateOffsetMs;
