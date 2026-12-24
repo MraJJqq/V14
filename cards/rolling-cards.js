@@ -44,7 +44,7 @@ for(var i=0;i<N;i++){
   /* Logo 启动时一次性预载，避免滚入时解码卡一下 */
   if(logo){ic.alt=name;ic.decoding="async";ic.src="./assets/logos/"+asset.logoGroup+"/"+logo+".svg";}
   else{ic.remove();}
-  e.querySelector(".nm").textContent=name+"USDT";
+  e.querySelector(".nm").textContent=asset.cardLabel||name+"USDT";
   e.style.visibility="hidden";
   els.push(e);pe.push(e.querySelector(".price"));ce.push(e.querySelector(".chg"));
   price[i]=0;open[i]=0;dirty[i]=1;
