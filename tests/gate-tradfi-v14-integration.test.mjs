@@ -45,3 +45,11 @@ test("Forex cards and Logo resolve their own local instrument assets", async () 
   assert.match(logo, /INSTRUMENTS_BY_SYMBOL/);
   assert.match(logo, /marketDataSource==="gate-tradfi"/);
 });
+
+test("Forex candle alignment follows Gate timestamps and skips normal market closures", async () => {
+  const controller = await read("../kline/gate-kline-controller.js");
+  assert.match(controller, /alignmentOffsets\.set\(contract\+"\\|"\+tf/);
+  assert.match(controller, /function isTradFiHoliday\(/);
+  assert.match(controller, /America\/New_York/);
+  assert.match(controller, /function gaps\(rows,tf,tradfi=false/);
+});
