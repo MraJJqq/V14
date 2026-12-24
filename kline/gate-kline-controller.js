@@ -207,10 +207,26 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   return true;
  }
  async function fetchLatest(contract,tf){
+  const instrument=instrumentForContract(contract);
+  if(isTradFiInstrument(instrument)){
+   const source=dataSources["gate-tradfi"];
+   if(!source?.fetchCandles)throw new Error("Gate TradFi data source unavailable");
+   const rows=(await source.fetchCandles(instrument.symbol,tf,{limit:TRADFI_PAGE})).map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);
+   if(rows.length)alignmentOffsets.set(contract+"|"+tf,rows.at(-1).t%TF[tf]);
+   return rows;
+  }
   const sourceTf=tf==="2H"?"1H":tf,rows=(await request("/api/v4/futures/usdt/candlesticks",{contract,interval:WS_INTERVALS[sourceTf],limit:PAGE},undefined,"latest")).map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);
   return tf==="2H"?aggregateGateTwoHourCandles(rows,Date.now()+serverOffset):rows;
  }
  async function fetchHistory(contract,tf,start,end){
+  const instrument=instrumentForContract(contract);
+  if(isTradFiInstrument(instrument)){
+   const source=dataSources["gate-tradfi"];
+   if(!source?.fetchCandles)throw new Error("Gate TradFi data source unavailable");
+   const offset=alignmentOffset(contract,tf),from=Math.floor(align(start,tf,offset)/1000),to=Math.floor(align(end,tf,offset)/1000);
+   if(to<=from)return [];
+   return (await source.fetchCandles(instrument.symbol,tf,{beginTime:from,endTime:to,limit:TRADFI_PAGE})).map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);
+  }
   const sourceTf=tf==="2H"?"1H":tf,from=Math.floor(align(start,sourceTf)/1000),to=Math.floor(align(end,sourceTf)/1000);
   if(to<=from)return [];
   const rows=(await request("/api/v4/futures/usdt/candlesticks",{contract,interval:WS_INTERVALS[sourceTf],from,to})).map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);
