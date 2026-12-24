@@ -34,7 +34,7 @@ export function aggregateGateTwoHourCandles(input,now=Date.now()){
 }
 function merge(...sets){const map=new Map();for(const rows of sets)for(const row of rows||[])if(row)map.set(row.t,row);return [...map.values()].sort((a,b)=>a.t-b.t);}
 function isTradFiMarketOpenAt(timestamp){
- const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(timestamp*1000));
+ const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(timestamp*1000));
  const values=Object.fromEntries(parts.map(part=>[part.type,part.value]));
  const day=({Sun:0,Mon:1,Tue:2,Wed:3,Thu:4,Fri:5,Sat:6})[values.weekday],minute=Number(values.hour)*60+Number(values.minute);
  const month=Number(values.month),date=Number(values.day);
