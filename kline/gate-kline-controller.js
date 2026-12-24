@@ -37,6 +37,8 @@ function isTradFiMarketOpenAt(timestamp){
  const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(timestamp*1000));
  const values=Object.fromEntries(parts.map(part=>[part.type,part.value]));
  const day=({Sun:0,Mon:1,Tue:2,Wed:3,Thu:4,Fri:5,Sat:6})[values.weekday],minute=Number(values.hour)*60+Number(values.minute);
+ const month=Number(values.month),date=Number(values.day);
+ if((month===12&&date===25)||(month===1&&date===1))return false;
  return day>=1&&day<=4 || day===5&&minute<17*60 || day===0&&minute>=17*60;
 }
 function gaps(rows,tf,tradfi=false,offset=tf==="D"?8*3600:0){
