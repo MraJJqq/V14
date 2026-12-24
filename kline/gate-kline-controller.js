@@ -398,7 +398,7 @@ export function createGateKlineController({view,instruments,dataSources={},isHid
   let last=lastBySeries.get(key);
   if(last===undefined){const cached=await readSeries(key);last=cached.at(-1)?.t??0;lastBySeries.set(key,last);}
   rows=rows.filter(row=>!last||row.t>=last);if(!rows.length)return;let gap=false;for(const row of rows){if(last&&row.t>last+TF[tf]&&gaps([{t:last},{t:row.t}],tf,isTradFiInstrument(instrument),alignmentOffset(contract,tf)).length)gap=true;if(row.t>last)last=row.t;}
-  if(tf==="1H"){
+  if(tf==="1H"&&!isTradFiInstrument(instrument)){
    const sourceRows=merge(await readSeries(keyFor(contract,"1H")),rows).slice(-8);
    const derived=aggregateGateTwoHourCandles(sourceRows,Date.now()+serverOffset);
    if(derived.length)void ingestRealtime(contract,"2H",derived,{...streamMeta,derivedFrom:"1H"}).catch(error=>emit("two-hour-aggregation-failed",{symbol:instrument.symbol,timeframe:"2H",error:String(error)}));
@@ -472,7 +472,7 @@ export function createGateKlineController({view,instruments,dataSources={},isHid
  }
  async function exportDiagnostics(){const entries=[];for(const item of instruments)for(const tf of (item.timeframes||LABELS)){const key=keyFor(contractOf(item),tf),[rows,meta]=await Promise.all([readSeries(key),readMeta(key)]);entries.push({symbol:item.symbol,contract:contractOf(item),timeframe:tf,count:rows.length,integrity:checkIntegrity(contractOf(item),rows,tf,Date.now()+serverOffset),meta});}return {source:"Gate USDT-FUTURES",serverOffset,diagnostics,series:entries};}
  async function isSeriesComplete(instrument,tf){
-  if(!LABELS.includes(tf))return false;
+  if(!LABELS.includes(tf)||(Array.isArray(instrument?.timeframes)&&!instrument.timeframes.includes(tf)))return false;
   const key=keyFor(contractOf(instrument),tf),[meta,count]=await Promise.all([readMeta(key),countSeriesRows(key)]);
   return count>0&&meta?.complete===true&&meta?.historyBoundaryReached===true&&meta.candleCount===count&&
    isValidHistoryBoundaryProof(meta.historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:meta.oldestTimestamp,status:meta.historyBoundaryStatus});
