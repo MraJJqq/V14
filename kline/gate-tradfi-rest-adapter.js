@@ -145,6 +145,8 @@ export function createGateTradFiRestAdapter({
     timer = setTimeout(async () => {
       timer = null;
       if (!running || destroyed) return;
+      await cycle.catch(() => {});
+      if (!running || destroyed) return;
       if (!isPaused()) {
         cycle = pollOnce().catch(error => onError({ kind: "cycle", error }));
         await cycle;
