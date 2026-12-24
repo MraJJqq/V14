@@ -59,7 +59,7 @@ test("V14 Gate controller restores cross-tab request coordination and history pr
 test("V14 reconnect and page resume only resync the selected latest series",async()=>{
  const runtime=await read("modules/v14-runtime.js");
  assert.match(runtime,/onResync:\(\)=>\{if\(controllerReady\)void controller\.resyncLatest\(\)\.catch\(error=>console\.warn\("\[V14 Gate resync\]",error\)\);\}/);
- assert.match(runtime,/subscriptionManager\?\.start\(\);if\(maintenance\)void maintenance\.resume\(\);else void controller\.resyncLatest\(\);refreshDrawingLayout\(\)/);
+ assert.match(runtime,/subscriptionManager\?\.start\(\);forexAdapter\?\.resume\(\);if\(maintenance\)void maintenance\.resume\(\);else void controller\.resyncLatest\(\);refreshDrawingLayout\(\)/);
 });
 
 test("V14 uses persistent backfill tasks and a lifecycle maintenance coordinator",async()=>{
