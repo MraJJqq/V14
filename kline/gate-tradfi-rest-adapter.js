@@ -28,7 +28,7 @@ export function normalizeGateTradFiCandle(raw) {
 export function normalizeGateTradFiTicker(symbol, payload) {
   const data = unwrapData(payload, "ticker");
   const last = Number(data.last_price);
-  const open = Number(data.today_open_price);
+  const open = Number(data.today_open_price ?? data.last_today_close_price);
   if (!(last > 0) || !Number.isFinite(last) || !(open > 0) || !Number.isFinite(open)) {
     throw new Error("Gate TradFi ticker has no valid last/open price for " + symbol);
   }
