@@ -64,14 +64,27 @@ export function createGateTradFiRestAdapter({
   let timer = null;
   let cycle = Promise.resolve();
   let generation = 0;
+  let requestChain = Promise.resolve();
+  let lastRequestStartedAt = 0;
   const latestCandleAt = new Map();
+
+  function scheduledFetch(url, init) {
+    const task = requestChain.then(async () => {
+      const wait = Math.max(0, 120 - (Date.now() - lastRequestStartedAt));
+      if (wait) await new Promise(resolve => setTimeout(resolve, wait));
+      lastRequestStartedAt = Date.now();
+      return fetchImpl(url, init);
+    });
+    requestChain = task.catch(() => {});
+    return task;
+  }
 
   async function get(path, params = {}) {
     const url = new URL(API_BASE + path);
     for (const [key, value] of Object.entries(params)) {
       if (value !== undefined && value !== null) url.searchParams.set(key, String(value));
     }
-    const response = await fetchImpl(url.toString(), {
+    const response = await scheduledFetch(url.toString(), {
       method: "GET",
       cache: "no-store",
       headers: { Accept: "application/json" }
