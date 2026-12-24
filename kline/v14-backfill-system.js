@@ -1,6 +1,6 @@
 import { GATE_TIMEFRAMES } from "./gate-kline-controller.js";
 const DB_NAME="vegas-v14-backfill-tasks",DB_VERSION=1,STORE="tasks",LIFECYCLE_KEY="vegas-v14-backfill-lifecycle";
-const keyOf=(contract,timeframe)=>"gate-usdt:"+contract+":"+timeframe;
+const keyOf=(instrument,timeframe)=>(instrument.marketDataSource==="gate-tradfi"?"gate-tradfi:":"gate-usdt:")+(instrument.gateContract||instrument.contract)+":"+timeframe;
 const waitMs=attempt=>Math.min(300000,15000*2**Math.min(5,Math.max(0,attempt-1)));
 export function createV14BackfillSystem({controller,instruments=[],isHidden=()=>false,onState=()=>{}}={}){
  if(!controller||!Array.isArray(instruments))throw new TypeError("V14 backfill requires a controller and instrument list");
