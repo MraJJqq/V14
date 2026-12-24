@@ -8,9 +8,9 @@ import { buildGateSubscriptionPlan } from "../kline/gate-websocket-subscriptions
 await import("../modules/shared/instrument-catalog.js");
 const { INSTRUMENTS, GATE_CONTRACTS } = await import("../modules/shared/universe-v14.js");
 
-test("Gate mapping preserves all eleven V14 instruments",()=>{
- assert.equal(INSTRUMENTS.length,11);
- assert.deepEqual(INSTRUMENTS.map(x=>x.symbol),["BTC","HYPE","XAU","CL","SKHYNIX","MU","OPENAI","MSFT","GOOGL","SPCX","NVDA"]);
+test("Gate mapping preserves eleven futures instruments plus two isolated TradFi instruments",()=>{
+ assert.equal(INSTRUMENTS.length,13);
+ assert.deepEqual(INSTRUMENTS.map(x=>x.symbol),["BTC","HYPE","XAU","CL","SKHYNIX","MU","OPENAI","MSFT","GOOGL","SPCX","NVDA","EURUSD","GBPUSD"]);
  for(const item of INSTRUMENTS)assert.equal(GATE_CONTRACTS[item.symbol],item.contract.replace(/USDT$/,"_USDT"));
 });
 test("Gate futures candle objects normalize seconds and OHLCV",()=>{
