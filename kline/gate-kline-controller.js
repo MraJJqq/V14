@@ -9,11 +9,13 @@ const TF=Object.freeze({"15m":900,"30m":1800,"1H":3600,"2H":7200,"4H":14400,"8H"
 const LABELS=Object.freeze(Object.keys(TF));
 const PAGE=2000,MAX_PAGES=1000,EMA_BUILD_VERSION=4;
 const sourceSeconds=tf=>tf==="2H"?TF["1H"]:TF[tf];
-const historyWindow=tf=>(PAGE-1)*sourceSeconds(tf)*1000;
+const historyWindow=(tf,instrument=null)=>((isTradFiInstrument(instrument)?TRADFI_PAGE-1:PAGE-1)*sourceSeconds(tf)*1000);
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-const seriesKey=(contract,tf)=>"gate-usdt:"+contract+":"+tf;
+const seriesKey=(contract,tf,source="gate-usdt")=>source+":"+contract+":"+tf;
+const isTradFiInstrument=instrument=>instrument?.marketDataSource==="gate-tradfi";
+const TRADFI_PAGE=500;
 const contractOf=instrument=>String(instrument?.gateContract||instrument?.contract||"");
-function align(ms,tf){const step=TF[tf]*1000,offset=tf==="D"?8*3600000:0;return Math.floor((ms+offset)/step)*step-offset;}
+function align(ms,tf,offset=tf==="D"?8*3600000:0){const step=TF[tf]*1000;return Math.floor((ms+offset)/step)*step-offset;}
 function normalize(raw){
  let t,o,h,l,c,v,q=0;
  if(Array.isArray(raw)){[t,v,c,h,l,o]=raw;}
@@ -31,9 +33,29 @@ export function aggregateGateTwoHourCandles(input,now=Date.now()){
  return out;
 }
 function merge(...sets){const map=new Map();for(const rows of sets)for(const row of rows||[])if(row)map.set(row.t,row);return [...map.values()].sort((a,b)=>a.t-b.t);}
-function gaps(rows,tf){const step=TF[tf],out=[];for(let i=1;i<rows.length;i++){const count=Math.round((rows[i].t-rows[i-1].t)/step)-1;if(count>0)out.push({from:rows[i-1].t+step,to:rows[i].t-step,count});}return out;}
-function aligned(rows,tf){const offset=tf==="D"?8*3600:0;return rows.filter(row=>(row.t+offset)%TF[tf]!==0).length;}
-function expected(tf,now){const step=TF[tf],offset=tf==="D"?8*3600:0;return Math.floor((Math.floor(now/1000)+offset)/step)*step-offset-step;}
+function isTradFiMarketOpenAt(timestamp){
+ const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(timestamp*1000));
+ const values=Object.fromEntries(parts.map(part=>[part.type,part.value]));
+ const day=({Sun:0,Mon:1,Tue:2,Wed:3,Thu:4,Fri:5,Sat:6})[values.weekday],minute=Number(values.hour)*60+Number(values.minute);
+ return day>=1&&day<=4 || day===5&&minute<17*60 || day===0&&minute>=17*60;
+}
+function gaps(rows,tf,tradfi=false,offset=tf==="D"?8*3600:0){
+ const step=TF[tf],missing=[];
+ for(let i=1;i<rows.length;i++){
+  for(let t=rows[i-1].t+step;t<rows[i].t;t+=step){
+   if(!tradfi||isTradFiMarketOpenAt(t+step/2))missing.push(t);
+  }
+ }
+ const out=[];
+ for(const t of missing){const last=out.at(-1);if(last&&t===last.to+step){last.to=t;last.count++;}else out.push({from:t,to:t,count:1});}
+ return out;
+}
+function aligned(rows,tf,offset=tf==="D"?8*3600:0){return rows.filter(row=>(row.t+offset)%TF[tf]!==0).length;}
+function expected(tf,now,offset=tf==="D"?8*3600:0,tradfi=false){
+ const step=TF[tf];let candidate=Math.floor((Math.floor(now/1000)+offset)/step)*step-offset-step;
+ if(tradfi){for(let n=0;n<8*24*3600/step;n++,candidate-=step){if(isTradFiMarketOpenAt(candidate+step/2))return candidate;}}
+ return candidate;
+}
 function closedRows(rows,tf,now){return rows.filter(row=>row.t+TF[tf]<=now/1000);}
 function emaArrays(rows,tf,now){
  const closed=closedRows(rows,tf,now),calculated=calculateVegasEma(closed),closedByTime=new Map(closed.map((row,index)=>[row.t,index])),out={};
@@ -71,14 +93,18 @@ function incrementalEmaArrays(previousRows,rows,tf,now,previousValues){
  }
  return {closed,values:out,signature:emaSourceSignature(closed),timestamps:rows.map(row=>row.t)};
 }
-function integrity(rows,tf,now){
- const missing=gaps(rows,tf),misaligned=aligned(rows,tf),closed=closedRows(rows,tf,now),last=closed.at(-1)?.t??null,exp=expected(tf,now),lag=last===null?Infinity:Math.floor((exp-last)/TF[tf]);
+function integrity(rows,tf,now,offset=tf==="D"?8*3600:0,tradfi=false){
+ const missing=gaps(rows,tf,tradfi,offset),misaligned=aligned(rows,tf,offset),closed=closedRows(rows,tf,now),last=closed.at(-1)?.t??null,exp=expected(tf,now,offset,tradfi),lag=last===null?Infinity:Math.floor((exp-last)/TF[tf]);
  return {ok:rows.length>0&&missing.length===0&&misaligned===0&&lag===0,gaps:missing,misaligned,latest:last,expected:exp,lag,count:rows.length,closedCount:closed.length};
 }
-export function createGateKlineController({view,instruments,isHidden=()=>false,onState=()=>{}}={}){
+export function createGateKlineController({view,instruments,dataSources={},isHidden=()=>false,onState=()=>{}}={}){
  if(!view||!Array.isArray(instruments)||!instruments.length)throw new TypeError("Gate controller requires a K-line view and instrument catalog");
  let dbPromise=null,serverOffset=0,lastServerSyncAt=0,lastServerSyncAttemptAt=0,initialized=false,destroyed=false,selectionToken=0,current={symbol:"",contract:"",timeframe:"4H"},activeRows=[],activeMeta=null,activeVerified=false,activeKey="";
- const repairing=new Map(),lastBySeries=new Map(),emaBuildVersion=new Map(),ingestQueues=new Map(),retryTimers=new Map(),retryAttempts=new Map();
+ const repairing=new Map(),lastBySeries=new Map(),emaBuildVersion=new Map(),ingestQueues=new Map(),retryTimers=new Map(),retryAttempts=new Map(),alignmentOffsets=new Map();
+ const instrumentForContract=contract=>instruments.find(item=>contractOf(item)===contract)||null;
+ const keyFor=(contract,tf)=>seriesKey(contract,tf,isTradFiInstrument(instrumentForContract(contract))?"gate-tradfi":"gate-usdt");
+ const alignmentOffset=(contract,tf)=>alignmentOffsets.get(contract+"|"+tf)??(tf==="D"?8*3600:0);
+ const checkIntegrity=(contract,rows,tf,now)=>integrity(rows,tf,now,alignmentOffset(contract,tf),isTradFiInstrument(instrumentForContract(contract)));
  const olderHistoryLoads=new Map();
  const hotSeriesCache=new Map(),hotMetaCache=new Map(),HOT_SERIES_LIMIT=8;
  let universeRepairPromise=null,universeRepairAgain=null;
