@@ -442,7 +442,8 @@ export function createGateKlineController({view,instruments,dataSources={},isHid
   }
  }
  function ingestRealtime(contract,tf,incoming,streamMeta={}){
-  if(destroyed||!LABELS.includes(tf)||!Array.isArray(incoming)||!incoming.length)return Promise.resolve();\n  const instrument=instrumentForContract(contract);if(!instrument||(Array.isArray(instrument.timeframes)&&!instrument.timeframes.includes(tf)))return Promise.resolve();
+  if(destroyed||!LABELS.includes(tf)||!Array.isArray(incoming)||!incoming.length)return Promise.resolve();
+  const instrument=instrumentForContract(contract);if(!instrument||(Array.isArray(instrument.timeframes)&&!instrument.timeframes.includes(tf)))return Promise.resolve();
   const key=keyFor(contract,tf),previous=ingestQueues.get(key)||Promise.resolve();
   const job=previous.catch(()=>{}).then(()=>ingestRealtimeNow(contract,tf,incoming,streamMeta));
   ingestQueues.set(key,job);
