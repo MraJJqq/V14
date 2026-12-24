@@ -4,6 +4,7 @@ const CATALOG=globalThis.V14_INSTRUMENT_CATALOG;
 if(!Array.isArray(CATALOG)||CATALOG.length<1)throw new Error("V14 instrument catalog unavailable");
 const LOGOS=Object.freeze(Object.fromEntries(CATALOG.map(item=>[item.symbol,[item.logo,item.logoGroup]])));
 const ROOT="../../assets/logos/";
+const INSTRUMENTS_BY_SYMBOL=Object.freeze(Object.fromEntries(CATALOG.map(item=>[item.symbol,item])));
 const TIMEFRAME_MS=Object.freeze({"15m":900000,"30m":1800000,"1H":3600000,"2H":7200000,"4H":14400000,"8H":28800000,"D":86400000});
 let intervalMs=TIMEFRAME_MS["4H"];
 const brand=document.getElementById("logo-brand"),image=document.getElementById("logo-image"),label=document.getElementById("logo-symbol"),countdown=document.getElementById("logo-countdown");
@@ -50,7 +51,16 @@ function renderCountdown(){
  const now=Date.now();
  if(!current){countdown.hidden=true;return;}
  // Gate native candle periods close on UTC-aligned interval boundaries.
- const nextClose=(Math.floor(now/intervalMs)+1)*intervalMs;
+ const instrument=INSTRUMENTS_BY_SYMBOL[current];
+ let nextClose;
+ if(instrument?.marketDataSource==="gate-tradfi"){
+  const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",timeZoneName:"shortOffset"}).formatToParts(new Date(now));
+  const zone=parts.find(part=>part.type==="timeZoneName")?.value||"GMT-5";
+  const match=zone.match(/GMT([+-])(\\d{1,2})(?::(\\d{2}))?/);
+  const nyOffsetMinutes=match?(match[1]==="-"?-1:1)*(Number(match[2])*60+Number(match[3]||0)):-300;
+  const gateOffsetMs=(7*3600+nyOffsetMinutes*60)*1000;
+  nextClose=(Math.floor((now+gateOffsetMs)/intervalMs)+1)*intervalMs-gateOffsetMs;
+ }else nextClose=(Math.floor(now/intervalMs)+1)*intervalMs;
  const remainingMinutes=Math.max(0,Math.ceil((nextClose-now)/60000));
  const hours=Math.floor(remainingMinutes/60),minutes=remainingMinutes%60;
  countdown.textContent=[hours,minutes].map(v=>String(v).padStart(2,"0")).join(":");
