@@ -28,8 +28,8 @@ export function createV14BackfillSystem({controller,instruments=[],isHidden=()=>
  }
  async function ensureTasks(){
   const previous=new Map((await readAll()).map(task=>[task.id,task]));
-  for(const instrument of instruments)for(const timeframe of GATE_TIMEFRAMES){
-   const id=keyOf(instrument.gateContract||instrument.contract,timeframe),old=previous.get(id);
+  for(const instrument of instruments)for(const timeframe of (instrument.timeframes||GATE_TIMEFRAMES)){
+   const id=keyOf(instrument,timeframe),old=previous.get(id);
    const complete=await controller.isSeriesComplete(instrument,timeframe).catch(()=>false);
    if(complete){if(old?.status!=="completed")await writeTask({id,symbol:instrument.symbol,contract:instrument.gateContract||instrument.contract,timeframe,status:"completed",attempt:0,nextRetryAt:0,lastError:null});}
    else if(!old||old.status==="completed"||old.status==="running")await writeTask({id,symbol:instrument.symbol,contract:instrument.gateContract||instrument.contract,timeframe,status:"pending",attempt:0,nextRetryAt:0,lastError:null});
