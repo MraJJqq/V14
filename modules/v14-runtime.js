@@ -5,6 +5,7 @@ import { createPageLifecycle } from "./shared/page-lifecycle-v14.js";
 import { createV14KlineView } from "../kline/v14-kline-view.js";
 import { createGateKlineController } from "../kline/gate-kline-controller.js";
 import { createGateWebSocketSubscriptions } from "../kline/gate-websocket-subscriptions.js";
+import { createGateTradFiRestAdapter } from "../kline/gate-tradfi-rest-adapter.js";
 import { normalizeGateCardTicker } from "../cards/gate-card-ticker.js";
 import { createKlineRotationPause } from "./kline-rotation-pause.js";
 import { createV14BackfillSystem } from "../kline/v14-backfill-system.js";
@@ -13,7 +14,7 @@ import { createV14MaintenanceCoordinator } from "../kline/v14-maintenance-coordi
 const lifecycle=createLifecycleScope();
 const app=document.getElementById("app"),rollingFrame=document.getElementById("rolling-cards-frame"),logoFrame=document.getElementById("logo-frame"),timeframeFrame=document.getElementById("timeframe-frame"),klineHost=document.getElementById("kline-host");
 const STORAGE="vegas-v14-selected-timeframe",RANDOM_START="vegas-v14-last-random-start",TIMEFRAMES=["15m","30m","1H","2H","4H","8H","D"];
-let timeframe="4H",destroyed=false,logoIndex=0,rotationTimer=null,transitionTimer=null,interactionResumeTimer=null,userRotationPaused=true,transitionActive=false,activeTarget=null,queuedTarget=null,transitionRun=0,pageLifecycle=null,subscriptionManager=null,controller=null,backfill=null,maintenance=null,activeUniverse=INSTRUMENTS,universeReady=false,controllerReady=false,pendingRealtime=[];
+let timeframe="4H",destroyed=false,logoIndex=0,rotationTimer=null,transitionTimer=null,interactionResumeTimer=null,userRotationPaused=true,transitionActive=false,activeTarget=null,queuedTarget=null,transitionRun=0,pageLifecycle=null,subscriptionManager=null,forexAdapter=null,controller=null,backfill=null,maintenance=null,activeUniverse=INSTRUMENTS,universeReady=false,controllerReady=false,pendingRealtime=[];
 const interactionLocks=new Set();
 let sessionQueue=[...createSessionQueue()],previous="";
 try{const saved=localStorage.getItem(STORAGE);if(TIMEFRAMES.includes(saved))timeframe=saved;previous=localStorage.getItem(RANDOM_START)||"";const first=sessionQueue.findIndex(item=>item.symbol!==previous);if(first>0)sessionQueue=[...sessionQueue.slice(first),...sessionQueue.slice(0,first)];else if(first<0&&sessionQueue.length>1)sessionQueue.push(sessionQueue.shift());localStorage.setItem(RANDOM_START,sessionQueue[0]?.symbol||"");}catch{}
@@ -21,7 +22,11 @@ const hidden=()=>pageLifecycle?pageLifecycle.isSuspended():document.hidden;
 function sendLogoSymbol(index=logoIndex){const item=sessionQueue[index];if(item)logoFrame?.contentWindow?.postMessage({type:"VEGAS_LOGO_SET_SYMBOL",symbol:item.symbol},location.origin);}
 function sendLogoTimeframe(value=timeframe){logoFrame?.contentWindow?.postMessage({type:"VEGAS_LOGO_SET_TIMEFRAME",timeframe:value},location.origin);}
 function sendLogoState(index=logoIndex,value=timeframe){sendLogoSymbol(index);sendLogoTimeframe(value);}
-function sendTimeframeState(value=timeframe){timeframeFrame?.contentWindow?.postMessage({type:"VEGAS_TIMEFRAME_SET",timeframe:value},location.origin);}
+function supportedTimeframes(symbol=sessionQueue[desiredTarget().symbolIndex]?.symbol){
+ const item=INSTRUMENTS.find(value=>value.symbol===symbol);
+ return item?.timeframes||TIMEFRAMES;
+}
+function sendTimeframeState(value=timeframe){timeframeFrame?.contentWindow?.postMessage({type:"VEGAS_TIMEFRAME_SET",timeframe:value,options:supportedTimeframes()},location.origin);}
 function setInteractionLock(source,active){
  if(destroyed)return;
  if(active){interactionLocks.add(source);if(interactionResumeTimer!==null){clearTimeout(interactionResumeTimer);interactionResumeTimer=null;}if(rotationTimer!==null){clearTimeout(rotationTimer);rotationTimer=null;}return;}
@@ -42,7 +47,7 @@ const rotationPause=createKlineRotationPause({target:klineHost,onToggle:()=>setU
 lifecycle.listen(document,"keydown",event=>{if(event.code!=="Space"||event.repeat)return;const t=event.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;event.preventDefault();setUserRotationPaused(!userRotationPaused);},{capture:true,passive:false});
 const GATE_INSTRUMENTS=INSTRUMENTS.map(item=>Object.freeze({...item,gateContract:GATE_CONTRACTS[item.symbol]}));
 const controllerState=()=>controller?.state||{symbol:"",contract:"",timeframe};
-controller=createGateKlineController({view,instruments:GATE_INSTRUMENTS,isHidden:hidden,onState:state=>{
+controller=createGateKlineController({view,instruments:GATE_INSTRUMENTS,dataSources:{"gate-tradfi":{fetchCandles:(symbol,tf,options)=>forexAdapter.fetchCandles(symbol,tf,options)}},isHidden:hidden,onState:state=>{
  if(state.status==="latest-resync-repair-needed"&&backfill)void backfill.requestRepair(state.symbol,state.timeframe).catch(error=>console.warn("[V14 backfill repair request]",error));
   if(["repair-failed","selection-failed","realtime-gap-repair-failed","realtime-cache-write-failed"].includes(state.status))console.warn("[V14 Gate]",state);
 }});
@@ -52,6 +57,12 @@ function selectSymbol(symbol){
  drawingTools.setSymbol(symbol);return controller.select(symbol,contract,timeframe);
 }
 const cardWsTickerAt=new Map();
+function publishForexCardQuote(row){
+ const contract=GATE_CONTRACTS[row.symbol],item=INSTRUMENTS.find(value=>value.symbol===row.symbol);
+ const quote=normalizeGateCardTicker({contract,last:row.last,change_price:row.last-row.open});
+ if(!item||!quote||typeof window.updateQuotes!=="function")return false;
+ window.updateQuotes([[item.index,quote.last,quote.open]]);return true;
+}
 function publishCardQuote(contract,row,source="ws"){
  const quote=normalizeGateCardTicker({...row,contract}),item=INSTRUMENTS.find(value=>GATE_CONTRACTS[value.symbol]===contract);
  if(!item||!quote)return false;
@@ -80,13 +91,13 @@ async function refreshAllCardQuotes(){
   if(!response.ok)throw new Error("Gate tickers HTTP "+response.status);
   const rows=await response.json();if(!Array.isArray(rows))throw new Error("Gate tickers payload invalid");
   const byContract=new Map(rows.map(row=>[String(row.contract||""),row]));
-  for(const item of INSTRUMENTS)publishCardQuote(GATE_CONTRACTS[item.symbol],byContract.get(GATE_CONTRACTS[item.symbol]),"rest");
+  for(const item of INSTRUMENTS.filter(value=>value.marketDataSource!=="gate-tradfi"))publishCardQuote(GATE_CONTRACTS[item.symbol],byContract.get(GATE_CONTRACTS[item.symbol]),"rest");
  }catch(error){console.warn("[V14 Gate card initial REST]",String(error))}
 }
 function startMarketSubscriptions(){
  if(subscriptionManager)return;
  subscriptionManager=createGateWebSocketSubscriptions({
-  instruments:GATE_INSTRUMENTS,
+  instruments:GATE_INSTRUMENTS.filter(item=>item.marketDataSource!=="gate-tradfi"),
   onCandle:(contract,tf,rows,meta)=>{
    if(!controllerReady){if(pendingRealtime.length>=500)pendingRealtime.shift();pendingRealtime.push([contract,tf,rows,meta]);return}
    void controller.ingestRealtime(contract,tf,rows,meta).catch(error=>console.warn("[V14 Gate realtime write]",error));
@@ -100,6 +111,17 @@ function startMarketSubscriptions(){
   }
  });
  if(!hidden())subscriptionManager.start();
+ forexAdapter=createGateTradFiRestAdapter({
+  pollIntervalMs:60000,
+  onTicker:publishForexCardQuote,
+  onCandles:({symbol,timeframe,candles})=>{
+   const contract=GATE_CONTRACTS[symbol];
+   if(!controllerReady){if(pendingRealtime.length>=500)pendingRealtime.shift();pendingRealtime.push([contract,timeframe,candles,{source:"rest-poll",pushTime:Date.now()}]);return;}
+   void controller.ingestRealtime(contract,timeframe,candles,{source:"rest-poll",pushTime:Date.now()}).catch(error=>console.warn("[V14 TradFi REST candle]",symbol,timeframe,String(error)));
+  },
+  onError:state=>console.warn("[V14 Gate TradFi REST]",state.symbol||"",state.timeframe||state.kind||"",String(state.error||""))
+ });
+ if(!hidden())forexAdapter.start();
  void refreshAllCardQuotes();
 }
 function clearRotationTimers(){if(rotationTimer!==null){clearTimeout(rotationTimer);rotationTimer=null;}if(transitionTimer!==null){clearTimeout(transitionTimer);transitionTimer=null;}}
@@ -107,6 +129,8 @@ function desiredTarget(){return queuedTarget||activeTarget||{symbolIndex:logoInd
 async function beginTransition(target){
  if(destroyed||hidden())return;
  const next={symbolIndex:target.symbolIndex,timeframe:target.timeframe};
+ const nextItem=sessionQueue[next.symbolIndex];
+ if(nextItem?.timeframes&&!nextItem.timeframes.includes(next.timeframe))next.timeframe="1H";
  if(next.symbolIndex===logoIndex&&next.timeframe===timeframe){scheduleSymbolRotation();return;}
  transitionActive=true;activeTarget=next;const previousState={symbolIndex:logoIndex,timeframe},run=++transitionRun;
  if(rotationTimer!==null){clearTimeout(rotationTimer);rotationTimer=null;}
@@ -166,7 +190,7 @@ async function beginTransition(target){
 }
 function resolveSupportedIndex(index,direction=1){if(!sessionQueue.length)return -1;let candidate=((index%sessionQueue.length)+sessionQueue.length)%sessionQueue.length;for(let n=0;n<sessionQueue.length;n++){if(activeUniverse.some(item=>item.symbol===sessionQueue[candidate].symbol))return candidate;candidate=(candidate+direction+sessionQueue.length)%sessionQueue.length;}return -1;}
 function requestTransition(patch){if(destroyed||hidden()||!sessionQueue.length)return;const next={...desiredTarget(),...patch};if(Object.hasOwn(patch,"symbolIndex")){next.symbolIndex=resolveSupportedIndex(next.symbolIndex,1);if(next.symbolIndex<0)return;}if(transitionActive){queuedTarget=next;return;}if(next.symbolIndex===logoIndex&&next.timeframe===timeframe)return;beginTransition(next);}
-function switchTimeframe(next){if(!TIMEFRAMES.includes(next)||next===desiredTarget().timeframe)return;try{localStorage.setItem(STORAGE,next)}catch{}requestTransition({timeframe:next});}
+function switchTimeframe(next){if(!supportedTimeframes(sessionQueue[desiredTarget().symbolIndex]?.symbol).includes(next)||next===desiredTarget().timeframe)return;try{localStorage.setItem(STORAGE,next)}catch{}requestTransition({timeframe:next});}
 function scheduleSymbolRotation(){if(destroyed||hidden()||interactionLocks.size||userRotationPaused||transitionActive)return;if(rotationTimer!==null)clearTimeout(rotationTimer);rotationTimer=setTimeout(()=>{rotationTimer=null;requestTransition({symbolIndex:(logoIndex+1)%sessionQueue.length});},7000);}
 function transitionToIndex(index){if(destroyed||hidden()||interactionLocks.size||!sessionQueue.length)return;const normalized=resolveSupportedIndex(index,index>=desiredTarget().symbolIndex?1:-1);if(normalized<0||normalized===desiredTarget().symbolIndex)return;requestTransition({symbolIndex:normalized});}
 lifecycle.listen(document,"keydown",event=>{if(event.key!=="ArrowLeft"&&event.key!=="ArrowRight")return;const t=event.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;if(destroyed||hidden()||interactionLocks.size||!sessionQueue.length)return;event.preventDefault();transitionToIndex(desiredTarget().symbolIndex+(event.key==="ArrowRight"?1:-1));},{capture:true,passive:false});
@@ -174,9 +198,9 @@ function startSymbolRotation(){if(destroyed||hidden())return;sendLogoState();sch
 function stopSymbolRotation(){transitionRun++;clearRotationTimers();transitionActive=false;activeTarget=null;queuedTarget=null;app.classList.remove("is-symbol-transitioning");}
 function initializeCards(){if(typeof window.setCardOrder!=="function")return false;const ok=window.setCardOrder(sessionQueue.map(x=>x.symbol));if(ok){rollingFrame?.classList.add("is-ready");}return ok;}
 if(!initializeCards()&&document.readyState!=="complete")lifecycle.listen(window,"load",initializeCards,{once:true});
-function suspendRuntime(){if(destroyed)return;maintenance?.suspend();subscriptionManager?.suspend();drawingTools.cancelInteractions();interactionLocks.clear();if(interactionResumeTimer!==null){clearTimeout(interactionResumeTimer);interactionResumeTimer=null;}document.documentElement.classList.add("vegas-page-hidden");stopSymbolRotation();}
-async function resumeRuntime(){if(destroyed||hidden()||!universeReady)return;document.documentElement.classList.remove("vegas-page-hidden");if(drawingTools.enabled)setInteractionLock("drawing-tools",true);if(!controllerState().contract)await selectSymbol(sessionQueue[logoIndex].symbol);subscriptionManager?.resume();subscriptionManager?.start();if(maintenance)void maintenance.resume();else void controller.resyncLatest();refreshDrawingLayout();startSymbolRotation();void refreshAllCardQuotes();}
-function teardown(){if(destroyed)return;destroyed=true;drawingTools.destroy();if(interactionResumeTimer!==null)clearTimeout(interactionResumeTimer);interactionLocks.clear();pageLifecycle?.destroy();subscriptionManager?.destroy();maintenance?.destroy();controller?.destroy();stopSymbolRotation();rotationPause.destroy();view.destroy();lifecycle.destroy();}
+function suspendRuntime(){if(destroyed)return;maintenance?.suspend();subscriptionManager?.suspend();forexAdapter?.suspend();drawingTools.cancelInteractions();interactionLocks.clear();if(interactionResumeTimer!==null){clearTimeout(interactionResumeTimer);interactionResumeTimer=null;}document.documentElement.classList.add("vegas-page-hidden");stopSymbolRotation();}
+async function resumeRuntime(){if(destroyed||hidden()||!universeReady)return;document.documentElement.classList.remove("vegas-page-hidden");if(drawingTools.enabled)setInteractionLock("drawing-tools",true);if(!controllerState().contract)await selectSymbol(sessionQueue[logoIndex].symbol);subscriptionManager?.resume();subscriptionManager?.start();forexAdapter?.resume();if(maintenance)void maintenance.resume();else void controller.resyncLatest();refreshDrawingLayout();startSymbolRotation();void refreshAllCardQuotes();}
+function teardown(){if(destroyed)return;destroyed=true;drawingTools.destroy();if(interactionResumeTimer!==null)clearTimeout(interactionResumeTimer);interactionLocks.clear();pageLifecycle?.destroy();subscriptionManager?.destroy();forexAdapter?.destroy();maintenance?.destroy();controller?.destroy();stopSymbolRotation();rotationPause.destroy();view.destroy();lifecycle.destroy();}
 pageLifecycle=createPageLifecycle({documentRef:document,windowRef:window,onSuspend:suspendRuntime,onResume:resumeRuntime,onPageHideFinal:teardown});
 document.documentElement.classList.toggle("vegas-page-hidden",hidden());
 lifecycle.listen(window,"beforeunload",teardown,{once:true});
