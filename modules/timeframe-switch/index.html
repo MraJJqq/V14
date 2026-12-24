@@ -32,7 +32,7 @@ function rebuildCards(options,selected){
  var index=RAW.indexOf(selected);if(index<0)index=RAW.indexOf('4H');if(index<0)index=0;
  pos=index;target=index;vel=0;cur=index;measure();render();wake();
 }
-addEventListener('resize',function(){measure();render();wake()});addEventListener('orientationchange',function(){setTimeout(function(){measure();render();wake()},150)});if(window.ResizeObserver)new ResizeObserver(function(){measure();render();wake()}).observe(cards[0]);
+addEventListener('resize',function(){measure();render();wake()});addEventListener('orientationchange',function(){setTimeout(function(){measure();render();wake()},150)});if(window.ResizeObserver)new ResizeObserver(function(){measure();render();wake()}).observe(wheel);
 function wrap(p){return((p+N/2)%N+N)%N-N/2}
 function render(){
   for(var i=0;i<N;i++){
