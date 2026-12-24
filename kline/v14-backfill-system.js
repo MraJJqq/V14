@@ -89,8 +89,8 @@ export function createV14BackfillSystem({controller,instruments=[],isHidden=()=>
  async function resume(){if(stopped||isHidden())return false;paused=false;await recoverInterruptedLifecycle();return runQueue();}
  async function requestRepair(symbol,timeframe){
   const instrument=instruments.find(item=>item.symbol===symbol);
-  if(!instrument||!GATE_TIMEFRAMES.includes(timeframe))throw new TypeError("Unsupported V14 backfill target");
-  const id=keyOf(instrument.gateContract||instrument.contract,timeframe);
+  if(!instrument||!(instrument.timeframes||GATE_TIMEFRAMES).includes(timeframe))throw new TypeError("Unsupported V14 backfill target");
+  const id=keyOf(instrument,timeframe);
   const old=(await readAll()).find(task=>task.id===id)||{};
   await writeTask({...old,id,symbol,contract:instrument.gateContract||instrument.contract,timeframe,status:"pending",attempt:0,nextRetryAt:0,lastError:null});
   if(!paused)void runQueue();
