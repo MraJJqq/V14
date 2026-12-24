@@ -84,6 +84,13 @@ export function createGateTradFiRestAdapter({
     return response.json();
   }
 
+  async function fetchSymbols() {
+    const payload = await get("/symbols");
+    const data = unwrapData(payload, "symbols");
+    if (!Array.isArray(data.list)) throw new Error("Gate TradFi symbol list is invalid");
+    return data.list.filter(item => item && typeof item.symbol === "string");
+  }
+
   async function fetchTicker(symbol) {
     symbol = assertSymbol(symbol);
     const payload = await get("/symbols/" + encodeURIComponent(symbol) + "/tickers");
@@ -178,6 +185,7 @@ export function createGateTradFiRestAdapter({
   }
 
   return Object.freeze({
+    fetchSymbols,
     fetchTicker,
     fetchCandles,
     pollOnce,
