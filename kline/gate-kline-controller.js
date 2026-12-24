@@ -252,7 +252,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
    let rows=await readSeries(key),meta=await readMeta(key);
    const latest=await retry(()=>fetchLatest(contractOf(instrument),tf));
    rows=merge(rows,latest);if(latest.length){await writeRows(key,latest,"rest-latest",requestStartedAt);rows=await readSeries(key);lastBySeries.set(key,rows.at(-1)?.t??0);}
-   if(current.symbol===instrument.symbol&&current.contract===contractOf(instrument)&&current.timeframe===tf){const liveMeta=await readMeta(key),liveCheck=checkIntegrity(contract,rows,tf,Date.now()+serverOffset);await applyView(rows,liveMeta,Boolean(liveMeta?.historyBoundaryReached&&liveCheck.ok&&isValidHistoryBoundaryProof(liveMeta.historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:rows[0]?.t??null,status:liveMeta.historyBoundaryStatus})),requestSelectionToken,instrument.symbol,contractOf(instrument),tf);}
+   if(current.symbol===instrument.symbol&&current.contract===contractOf(instrument)&&current.timeframe===tf){const liveMeta=await readMeta(key),liveCheck=checkIntegrity(contractOf(instrument),rows,tf,Date.now()+serverOffset);await applyView(rows,liveMeta,Boolean(liveMeta?.historyBoundaryReached&&liveCheck.ok&&isValidHistoryBoundaryProof(liveMeta.historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:rows[0]?.t??null,status:liveMeta.historyBoundaryStatus})),requestSelectionToken,instrument.symbol,contractOf(instrument),tf);}
    let pageCount=0,historyBoundaryProof=meta?.historyBoundaryProof||null,historyBoundaryStatus=meta?.historyBoundaryStatus||null,boundaryCandidate=meta?.historyBoundaryCandidate||null,boundaryPending=false;
    let historyBoundaryReached=meta?.historyBoundaryReached===true&&isValidHistoryBoundaryProof(historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:rows[0]?.t??null,status:historyBoundaryStatus})&&!forceHistory;
    if(forceHistory){historyBoundaryProof=null;historyBoundaryStatus=null;boundaryCandidate=null;}
@@ -294,7 +294,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
    }
    await writeRows(key,rows,"rest-repair",requestStartedAt);
    rows=await readSeries(key);lastBySeries.set(key,rows.at(-1)?.t??0);
-   const result=checkIntegrity(contract,rows,tf,Date.now()+serverOffset);
+   const result=checkIntegrity(contractOf(instrument),rows,tf,Date.now()+serverOffset);
    const complete=result.ok&&historyBoundaryReached&&isValidHistoryBoundaryProof(historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:rows[0]?.t??null,status:historyBoundaryStatus});
    const closed=closedRows(rows,tf,Date.now()+serverOffset);
    await writeMeta(key,{complete,historyBoundaryReached:complete,historyBoundaryProof:complete?historyBoundaryProof:null,historyBoundaryStatus:complete?historyBoundaryStatus:"not-yet-confirmed",historyBoundaryCandidate:boundaryCandidate,candleCount:rows.length,oldestTimestamp:rows[0]?.t??null,newestTimestamp:rows.at(-1)?.t??null,historyBarsAvailable:rows.length,closedCount:closed.length,emaReady:closed.length>=676,checkedAt:Date.now(),gapCount:result.gaps.length,misalignedCount:result.misaligned,latest:result.latest,expected:result.expected,lag:result.lag,pages:pageCount,integrityPending:false});
@@ -430,7 +430,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   if(latest.length)await writeRows(key,latest,"rest-resync-latest",requestStartedAt);
   const rows=await readSeries(key),meta=await readMeta(key);
   lastBySeries.set(key,rows.at(-1)?.t??0);
-  const check=checkIntegrity(contract,rows,tf,Date.now()+serverOffset);
+  const check=checkIntegrity(contractOf(item),rows,tf,Date.now()+serverOffset);
   const proofValid=Boolean(meta?.historyBoundaryReached&&isValidHistoryBoundaryProof(meta.historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:rows[0]?.t??null,status:meta.historyBoundaryStatus}));
   if(token===selectionToken&&current.symbol===item.symbol&&current.contract===contractOf(item)&&current.timeframe===tf){
    await applyView(rows,meta,proofValid&&check.ok,token,item.symbol,contractOf(item),tf);
