@@ -7,6 +7,7 @@ export function websocketReconnectDelay(attempt){return Math.min(RECONNECT_MAX_M
 export function buildGateSubscriptionPlan(instruments=[]){
  const seen=new Set(),plan=[];
  for(const instrument of instruments){
+  if(instrument?.marketDataSource==="gate-tradfi")continue;
   const rawContract=String(instrument?.gateContract||instrument?.contract||"");
   const contract=rawContract.endsWith("_USDT")?rawContract:rawContract.replace(/USDT$/,"_USDT");
   if(!contract)continue;
