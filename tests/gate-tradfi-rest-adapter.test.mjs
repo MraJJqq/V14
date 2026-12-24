@@ -46,3 +46,37 @@ test("requests the documented REST routes and native FX timeframe mapping", asyn
   await assert.rejects(() => adapter.fetchCandles("EURUSD", "2H"), /Unsupported Gate TradFi timeframe/);
   adapter.destroy();
 });
+
+test("one-minute polling serializes the two FX tickers and six candle requests", async () => {
+  let active = 0, maxActive = 0;
+  const urls = [], quotes = [], candles = [];
+  const adapter = createGateTradFiRestAdapter({
+    fetchImpl: async url => {
+      urls.push(url);
+      active++; maxActive = Math.max(maxActive, active);
+      await new Promise(resolve => setTimeout(resolve, 2));
+      active--;
+      const isTicker = url.includes("/tickers");
+      const isSymbols = url.endsWith("/symbols");
+      return {
+        ok: true,
+        json: async () => isSymbols
+          ? { data: { list: [{ symbol: "EURUSD" }, { symbol: "GBPUSD" }] } }
+          : isTicker
+            ? { timestamp: 1760000000000, data: { last_price: "1.17", today_open_price: "1.16" } }
+            : { data: { list: [{ t: 1760000000, o: "1.1", h: "1.2", l: "1.0", c: "1.15" }] } }
+      };
+    },
+    onTicker: quote => quotes.push(quote),
+    onCandles: batch => candles.push(batch)
+  });
+  await adapter.pollOnce();
+  const symbols = await adapter.fetchSymbols();
+  assert.equal(urls.length, 9);
+  assert.equal(maxActive, 1);
+  assert.equal(quotes.length, 2);
+  assert.equal(candles.length, 6);
+  assert.deepEqual(symbols.map(item => item.symbol), ["EURUSD", "GBPUSD"]);
+  assert.equal(adapter.state.pollIntervalMs, 60_000);
+  adapter.destroy();
+});
