@@ -256,6 +256,9 @@ window.setCardOrder=function(symbols){
     next[slot]=index;seen[index]=1;
   }
   order=next;
+  var centerSlot=-1;
+  for(var center=0;center<N;center++){if(SYMS[order[center]][0]==="XAU"){centerSlot=center;break;}}
+  if(centerSlot>=0){pos=-slotAngle[centerSlot];vel=0;}
   render();
   wake();
   return true;
