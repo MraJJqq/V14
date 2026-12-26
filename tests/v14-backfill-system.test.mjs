@@ -54,7 +54,7 @@ test("V14 requestRepair resolves only after the requested series is verified com
 test("V14 requestRepair waits for the exact task to finish before resolving",async()=>{
  const previousStorage=globalThis.localStorage,values=new Map();
  globalThis.localStorage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,String(value))};
- const complete=new Set(),instrument={symbol:"WAIT",contract:"WAIT_USDT",gateContract:"WAIT_USDT"};
+ const complete=new Set(GATE_TIMEFRAMES),instrument={symbol:"WAIT",contract:"WAIT_USDT",gateContract:"WAIT_USDT"};
  let release;
  const controller={async isSeriesComplete(item,tf){return complete.has(tf)},async repairSeries(item,tf){await new Promise(resolve=>{release=resolve});complete.add(tf)}};
  const backfill=createV14BackfillSystem({controller,instruments:[instrument],isHidden:()=>false});
