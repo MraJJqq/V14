@@ -2,9 +2,8 @@ const DEFAULT_RETRY_DELAYS=Object.freeze([1000,2000,4000,8000]);
 const keyOf=(symbol,timeframe)=>String(symbol)+"|"+String(timeframe);
 
 /**
- * Small event-driven recovery coordinator shared by the page runtime.
- * It never creates transports or changes market data; it retries existing,
- * idempotent controller/backfill operations only.
+ * Event-driven recovery coordinator for existing, idempotent controller/backfill
+ * operations. It does not create transports or alter market-data calculations.
  */
 export function createRuntimeRecoverySupervisor({
  isHidden=()=>false,
@@ -14,9 +13,12 @@ export function createRuntimeRecoverySupervisor({
  retryDelays=DEFAULT_RETRY_DELAYS,
  repairCooldownMs=30000
 }={}){
- const startupInFlight=new Map(),startupReady=new Set(),repairInFlight=new Map(),repairAttemptAt=new Map();
+ const startupInFlight=new Map(),startupReady=new Set();
+ const repairInFlight=new Map(),repairAttemptAt=new Map(),repairControllers=new Map();
  let destroyed=false;
- const emit=(status,extra={})=>{try{onState({status,...extra})}catch{}};
+ const emit=(status,extra={})=>{if(destroyed)return;try{onState({status,...extra})}catch{}};
+ const wait=ms=>delayImpl(Math.max(0,Number(ms)||0));
+
  async function runStartup(name,task){
   const id=String(name||"startup");
   if(destroyed||isHidden())return false;
@@ -30,12 +32,14 @@ export function createRuntimeRecoverySupervisor({
     if(destroyed||isHidden())return false;
     try{
      const result=await task();
+     if(destroyed)return false;
      if(result!==false){startupReady.add(id);emit("startup-recovered",{module:id,attempt});return true;}
      throw new Error("startup task reported not-ready");
     }catch(error){
+     if(destroyed)return false;
      emit("startup-retry",{module:id,attempt,maxAttempts,error:String(error?.message||error)});
      if(attempt===maxAttempts)return false;
-     await delayImpl(Math.max(0,Number(delays[attempt-1])||0));
+     await wait(delays[attempt-1]);
     }
    }
    return false;
@@ -43,24 +47,60 @@ export function createRuntimeRecoverySupervisor({
   startupInFlight.set(id,job);
   return job;
  }
+
  async function requestRepair(symbol,timeframe,repair,reason="runtime-recovery"){
   if(destroyed||isHidden()||typeof repair!=="function")return false;
   const key=keyOf(symbol,timeframe);
   if(repairInFlight.has(key))return repairInFlight.get(key);
   const last=repairAttemptAt.get(key);
-  if(last!==undefined){const remaining=repairCooldownMs-(now()-last);if(remaining>0){emit("repair-cooldown",{symbol,timeframe,remaining,reason});return false;}}
+  if(last!==undefined){
+   const remaining=repairCooldownMs-(now()-last);
+   if(remaining>0){emit("repair-cooldown",{symbol,timeframe,remaining,reason});return false;}
+  }
   repairAttemptAt.set(key,now());
-  const job=Promise.resolve().then(repair).then(result=>{
-   emit("repair-complete",{symbol,timeframe,reason});
-   return result===undefined?true:result;
-  }).catch(error=>{
-   emit("repair-failed",{symbol,timeframe,reason,error:String(error?.message||error)});
+  const controller=new AbortController();
+  repairControllers.set(key,controller);
+  const delays=Array.isArray(retryDelays)?retryDelays:[];
+  const job=(async()=>{
+   const maxAttempts=delays.length+1;
+   for(let attempt=1;attempt<=maxAttempts;attempt++){
+    if(destroyed||controller.signal.aborted||isHidden())return false;
+    try{
+     const result=await repair(controller.signal);
+     if(destroyed||controller.signal.aborted)return false;
+     if(result!==false){
+      emit("repair-complete",{symbol,timeframe,reason,attempt});
+      return true;
+     }
+     throw new Error("repair task reported not-complete");
+    }catch(error){
+     if(destroyed||controller.signal.aborted)return false;
+     emit("repair-failed",{symbol,timeframe,reason,attempt,error:String(error?.message||error)});
+     if(attempt===maxAttempts){
+      emit("repair-exhausted",{symbol,timeframe,reason,attempts:maxAttempts});
+      return false;
+     }
+     emit("repair-retry",{symbol,timeframe,reason,attempt,nextAttempt:attempt+1,delay:delays[attempt-1]});
+     await wait(delays[attempt-1]);
+    }
+   }
    return false;
-  }).finally(()=>repairInFlight.delete(key));
+  })().finally(()=>{
+   if(repairInFlight.get(key)===job)repairInFlight.delete(key);
+   if(repairControllers.get(key)===controller)repairControllers.delete(key);
+  });
   repairInFlight.set(key,job);
   return job;
  }
- function destroy(){destroyed=true;startupInFlight.clear();repairInFlight.clear();}
+
+ function destroy(){
+  if(destroyed)return;
+  destroyed=true;
+  for(const controller of repairControllers.values())controller.abort();
+  repairControllers.clear();
+  startupInFlight.clear();
+  repairInFlight.clear();
+ }
  return Object.freeze({
   runStartup,requestRepair,destroy,
   get state(){return Object.freeze({destroyed,startupReady:[...startupReady],startupInFlight:startupInFlight.size,repairInFlight:repairInFlight.size,repairCooldowns:repairAttemptAt.size});}
