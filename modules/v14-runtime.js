@@ -1,4 +1,5 @@
 import { createLifecycleScope } from "./shared/lifecycle.js";
+import { createRuntimeRecoverySupervisor } from "./shared/runtime-recovery.js";
 import { INSTRUMENTS, GATE_CONTRACTS, createSessionQueue } from "./shared/universe-v14.js";
 import { mountV14DrawingTools } from "./drawing-tools/v14-drawing-tools.js";
 import { createPageLifecycle } from "./shared/page-lifecycle-v14.js";
@@ -18,6 +19,15 @@ const interactionLocks=new Set();
 let sessionQueue=[...createSessionQueue()],previous="";
 try{const saved=localStorage.getItem(STORAGE);if(TIMEFRAMES.includes(saved))timeframe=saved;previous=localStorage.getItem(RANDOM_START)||"";const first=sessionQueue.findIndex(item=>item.symbol!==previous);if(first>0)sessionQueue=[...sessionQueue.slice(first),...sessionQueue.slice(0,first)];else if(first<0&&sessionQueue.length>1)sessionQueue.push(sessionQueue.shift());localStorage.setItem(RANDOM_START,sessionQueue[0]?.symbol||"");}catch{}
 const hidden=()=>pageLifecycle?pageLifecycle.isSuspended():document.hidden;
+const recovery=createRuntimeRecoverySupervisor({isHidden:hidden,onState:state=>console.warn("[V14 Gate recovery]",state)});
+const pendingRecoveryRepairs=new Map();
+function recoverSeries(symbol,tf,reason){
+ if(!symbol||!tf)return false;
+ const key=String(symbol)+"|"+String(tf);
+ if(!backfill){pendingRecoveryRepairs.set(key,reason||"runtime-recovery");return false;}
+ void recovery.requestRepair(symbol,tf,()=>backfill.requestRepair(symbol,tf),reason||"runtime-recovery");
+ return true;
+}
 function sendLogoSymbol(index=logoIndex){const item=sessionQueue[index];if(item)logoFrame?.contentWindow?.postMessage({type:"VEGAS_LOGO_SET_SYMBOL",symbol:item.symbol},location.origin);}
 function sendLogoTimeframe(value=timeframe){logoFrame?.contentWindow?.postMessage({type:"VEGAS_LOGO_SET_TIMEFRAME",timeframe:value},location.origin);}
 function sendLogoState(index=logoIndex,value=timeframe){sendLogoSymbol(index);sendLogoTimeframe(value);}
@@ -43,7 +53,8 @@ lifecycle.listen(document,"keydown",event=>{if(event.code!=="Space"||event.repea
 const GATE_INSTRUMENTS=INSTRUMENTS.map(item=>Object.freeze({...item,gateContract:GATE_CONTRACTS[item.symbol]}));
 const controllerState=()=>controller?.state||{symbol:"",contract:"",timeframe};
 controller=createGateKlineController({view,instruments:GATE_INSTRUMENTS,isHidden:hidden,onState:state=>{
- if(state.status==="latest-resync-repair-needed"&&backfill)void backfill.requestRepair(state.symbol,state.timeframe).catch(error=>console.warn("[V14 backfill repair request]",error));
+ if(state.status==="latest-resync-repair-needed")recoverSeries(state.symbol,state.timeframe,"controller-integrity");
+  if(["ema-cache-background-failed","realtime-ema-cache-write-failed","realtime-gap-repair-failed","realtime-cache-write-failed","realtime-cache-write-repair-failed"].includes(state.status))recoverSeries(state.symbol,state.timeframe,state.status);
   if(["repair-failed","selection-failed","realtime-gap-repair-failed","realtime-cache-write-failed"].includes(state.status))console.warn("[V14 Gate]",state);
 }});
 function selectSymbol(symbol){
@@ -88,12 +99,12 @@ function startMarketSubscriptions(){
  subscriptionManager=createGateWebSocketSubscriptions({
   instruments:GATE_INSTRUMENTS,
   onCandle:(contract,tf,rows,meta)=>{
-   if(!controllerReady){if(pendingRealtime.length>=500)pendingRealtime.shift();pendingRealtime.push([contract,tf,rows,meta]);return}
+   if(!controllerReady){if(pendingRealtime.length>=500){const dropped=pendingRealtime.shift();if(dropped){const item=INSTRUMENTS.find(value=>GATE_CONTRACTS[value.symbol]===dropped[0]);if(item)pendingRecoveryRepairs.set(item.symbol+"|"+dropped[1],"startup-realtime-overflow");}}pendingRealtime.push([contract,tf,rows,meta]);return}
    void controller.ingestRealtime(contract,tf,rows,meta).catch(error=>console.warn("[V14 Gate realtime write]",error));
   },
   onTicker:(contract,row)=>publishCardQuote(contract,row),
   onTickerStale:contract=>{const item=INSTRUMENTS.find(value=>GATE_CONTRACTS[value.symbol]===contract);if(item)void refreshCardQuote(item);},
-  onResync:()=>{if(controllerReady)void controller.resyncLatest().catch(error=>console.warn("[V14 Gate resync]",error));},
+  onResync:()=>{if(controllerReady)void controller.resyncLatest().catch(error=>{console.warn("[V14 Gate resync]",error);const state=controllerState();recoverSeries(state.symbol,state.timeframe,"websocket-reconnect-resync");});},
   isHidden:hidden,
   onState:state=>{
    if(["websocket-subscribe-failed","websocket-subscribe-ack-timeout","websocket-heartbeat-timeout","websocket-reconnect-scheduled","websocket-ticker-stale"].includes(state.status))console.warn("[V14 Gate WS]",state);
@@ -175,8 +186,8 @@ function stopSymbolRotation(){transitionRun++;clearRotationTimers();transitionAc
 function initializeCards(){if(typeof window.setCardOrder!=="function")return false;const ok=window.setCardOrder(sessionQueue.map(x=>x.symbol));if(ok){rollingFrame?.classList.add("is-ready");}return ok;}
 if(!initializeCards()&&document.readyState!=="complete")lifecycle.listen(window,"load",initializeCards,{once:true});
 function suspendRuntime(){if(destroyed)return;maintenance?.suspend();subscriptionManager?.suspend();drawingTools.cancelInteractions();interactionLocks.clear();if(interactionResumeTimer!==null){clearTimeout(interactionResumeTimer);interactionResumeTimer=null;}document.documentElement.classList.add("vegas-page-hidden");stopSymbolRotation();}
-async function resumeRuntime(){if(destroyed||hidden()||!universeReady)return;document.documentElement.classList.remove("vegas-page-hidden");if(drawingTools.enabled)setInteractionLock("drawing-tools",true);if(!controllerState().contract)await selectSymbol(sessionQueue[logoIndex].symbol);subscriptionManager?.resume();subscriptionManager?.start();if(maintenance)void maintenance.resume();else void controller.resyncLatest();refreshDrawingLayout();startSymbolRotation();void refreshAllCardQuotes();}
-function teardown(){if(destroyed)return;destroyed=true;drawingTools.destroy();if(interactionResumeTimer!==null)clearTimeout(interactionResumeTimer);interactionLocks.clear();pageLifecycle?.destroy();subscriptionManager?.destroy();maintenance?.destroy();controller?.destroy();stopSymbolRotation();rotationPause.destroy();view.destroy();lifecycle.destroy();}
+async function resumeRuntime(){if(destroyed||hidden())return;if(!universeReady){void boot();return;}document.documentElement.classList.remove("vegas-page-hidden");await recovery.runStartup("kline-controller-clock",()=>controller.initialize());if(drawingTools.enabled)setInteractionLock("drawing-tools",true);if(!controllerState().contract)await selectSymbol(sessionQueue[logoIndex].symbol);subscriptionManager?.resume();subscriptionManager?.start();if(maintenance)void maintenance.resume();else void controller.resyncLatest();refreshDrawingLayout();startSymbolRotation();void refreshAllCardQuotes();}
+function teardown(){if(destroyed)return;destroyed=true;drawingTools.destroy();if(interactionResumeTimer!==null)clearTimeout(interactionResumeTimer);interactionLocks.clear();pageLifecycle?.destroy();recovery.destroy();subscriptionManager?.destroy();maintenance?.destroy();controller?.destroy();stopSymbolRotation();rotationPause.destroy();view.destroy();lifecycle.destroy();}
 pageLifecycle=createPageLifecycle({documentRef:document,windowRef:window,onSuspend:suspendRuntime,onResume:resumeRuntime,onPageHideFinal:teardown});
 document.documentElement.classList.toggle("vegas-page-hidden",hidden());
 lifecycle.listen(window,"beforeunload",teardown,{once:true});
@@ -197,7 +208,7 @@ lifecycle.listen(window,"message",event=>{
 async function boot(){
  startMarketSubscriptions();
  try{
-  await controller.initialize();
+  await recovery.runStartup("kline-controller-clock",()=>controller.initialize());
   let supported=INSTRUMENTS;
   try{
    const response=await fetch("https://api.gateio.ws/api/v4/futures/usdt/contracts",{cache:"no-store",headers:{Accept:"application/json"}});
@@ -221,6 +232,7 @@ async function boot(){
   universeReady=true;
   backfill=createV14BackfillSystem({controller,instruments:activeUniverse,isHidden:hidden,onState:state=>{if(state.status==="backfill-series-retry")console.warn("[V14 backfill]",state);else if(state.status==="backfill-complete")console.info("[V14 backfill]",state);}});
   maintenance=createV14MaintenanceCoordinator({controller,backfill,isHidden:hidden});
+   for(const [key,reason] of pendingRecoveryRepairs){const [symbol,tf]=key.split("|");recoverSeries(symbol,tf,reason);}pendingRecoveryRepairs.clear();
   if(!hidden())void maintenance.start().catch(error=>console.error("[V14 backfill start]",error));
   startSymbolRotation();sendLogoState();sendTimeframeState();void refreshAllCardQuotes();
  }catch(error){
