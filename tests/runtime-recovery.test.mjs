@@ -18,7 +18,7 @@ test("concurrent repair requests for one series share one repair",async()=>{
  const repair=()=>{calls++;return new Promise(resolve=>{release=resolve})};
  const a=recovery.requestRepair("BTC","1H",repair);
  const b=recovery.requestRepair("BTC","1H",repair);
- await Promise.resolve();
+ await new Promise(resolve=>setTimeout(resolve,0));
  assert.equal(calls,1);
  release(true);
  assert.equal(await a,true);
