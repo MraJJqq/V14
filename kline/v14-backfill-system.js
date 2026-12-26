@@ -40,10 +40,8 @@ export function createV14BackfillSystem({controller,instruments=[],isHidden=()=>
  async function recoverInterruptedLifecycle(){
   const marker=readLifecycleMarker();
   if(!marker||!Number.isFinite(marker.backgroundAt))return false;
-  const tasks=await readAll();
-  for(const task of tasks)if(task.status==="completed")await writeTask({...task,status:"pending",attempt:0,nextRetryAt:0,lastError:null});
   writeLifecycleMarker({...marker,backgroundAt:null,foregroundAt:Date.now()});
-  emit({status:"backfill-resume-window",from:marker.backgroundAt,to:Date.now(),requeued:tasks.filter(task=>task.status==="completed").length});
+  emit({status:"backfill-resume-window",from:marker.backgroundAt,to:Date.now(),requeued:0});
   return true;
  }
  function clearRetry(){if(retryTimer!==null){clearTimeout(retryTimer);retryTimer=null;}}
@@ -86,7 +84,7 @@ export function createV14BackfillSystem({controller,instruments=[],isHidden=()=>
   paused=false;await ensureTasks();await recoverInterruptedLifecycle();return runQueue();
  }
  function suspend(){if(stopped)return;paused=true;clearRetry();const marker=readLifecycleMarker()||{};writeLifecycleMarker({...marker,backgroundAt:Number.isFinite(marker.backgroundAt)?marker.backgroundAt:Date.now(),backgroundRecordedAt:Date.now()});emit({status:"backfill-paused"});}
- async function resume(){if(stopped||isHidden())return false;paused=false;await recoverInterruptedLifecycle();return runQueue();}
+ async function resume(){if(stopped||isHidden())return false;paused=false;const interrupted=await recoverInterruptedLifecycle();if(interrupted)await ensureTasks();return runQueue();}
  async function requestRepair(symbol,timeframe){
   const instrument=instruments.find(item=>item.symbol===symbol);
   if(!instrument||!GATE_TIMEFRAMES.includes(timeframe))throw new TypeError("Unsupported V14 backfill target");
