@@ -88,5 +88,5 @@ test("V14 WebSocket resync is latest-only and delegates detected gaps to persist
  assert.match(match[1],/fetchLatest/);
  assert.doesNotMatch(match[1],/repairSeries\(/);
  assert.match(match[1],/latest-resync-repair-needed/);
- assert.match(runtime,/recoverSeries\(state\.symbol,state\.timeframe,"controller-integrity"\)/);assert.match(runtime,/backfill\\.requestRepair\\(symbol,tf(?:,\\{signal\\})?\\)/);
+ assert.match(runtime,/recoverSeries\(state\.symbol,state\.timeframe,"controller-integrity"\)/);assert.match(runtime,/backfill\.requestRepair\(symbol,tf(?:,\{signal\})?\)/);
 });
