@@ -73,7 +73,7 @@ export function createRuntimeRecoverySupervisor({
     try{
      const result=await repair(controller.signal);
      if(destroyed||controller.signal.aborted)return false;
-     if(result!==false){
+     if(result===true){
       emit("repair-complete",{symbol,timeframe,reason,attempt});
       return true;
      }

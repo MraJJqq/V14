@@ -41,6 +41,15 @@ test("repair returning false is a failure and retries until success",async()=>{
  assert.equal(events.some(e=>e.status==="repair-exhausted"),false);
 });
 
+test("undefined repair result is not accepted as completed",async()=>{
+ const events=[],recovery=createRuntimeRecoverySupervisor({retryDelays:[1],delayImpl:async()=>{},onState:e=>events.push(e)});
+ let calls=0;
+ assert.equal(await recovery.requestRepair("DOGE","1H",async()=>{calls++;}),false);
+ assert.equal(calls,2);
+ assert.equal(events.some(e=>e.status==="repair-complete"),false);
+ assert.equal(events.filter(e=>e.status==="repair-exhausted").length,1);
+});
+
 test("thrown repair errors are retried and exhaustion is reported",async()=>{
  const events=[],recovery=createRuntimeRecoverySupervisor({retryDelays:[1],delayImpl:async()=>{},onState:e=>events.push(e)});
  let calls=0;
