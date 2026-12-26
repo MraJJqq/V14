@@ -100,7 +100,13 @@ export function createV14BackfillSystem({controller,instruments=[],isHidden=()=>
    await writeTask({...old,id,symbol,contract:instrument.gateContract||instrument.contract,timeframe,status:"pending",attempt:0,nextRetryAt:0,lastError:null});
   }
   if(paused||stopped)throw new Error("V14 backfill queue is not active");
-  void runQueue();
+  const queueRun=runQueue();
+  if(signal) {
+   let onAbort;
+   const aborted=new Promise((_,reject)=>{onAbort=()=>reject(abortError());signal.addEventListener("abort",onAbort,{once:true});if(signal.aborted)onAbort();});
+   try{await Promise.race([queueRun,aborted]);}
+   finally{signal.removeEventListener("abort",onAbort);}
+  } else await runQueue();
   // Wait for this exact persisted task, not merely for runQueue() to return:
   // runQueue may return while another task is active or this task is backoff-pending.
   while(true) {
