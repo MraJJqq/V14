@@ -25,7 +25,7 @@ function recoverSeries(symbol,tf,reason){
  if(!symbol||!tf)return false;
  const key=String(symbol)+"|"+String(tf);
  if(!backfill){pendingRecoveryRepairs.set(key,reason||"runtime-recovery");return false;}
- void recovery.requestRepair(symbol,tf,()=>backfill.requestRepair(symbol,tf),reason||"runtime-recovery");
+ void recovery.requestRepair(symbol,tf,signal=>backfill.requestRepair(symbol,tf,{signal}),reason||"runtime-recovery");
  return true;
 }
 function sendLogoSymbol(index=logoIndex){const item=sessionQueue[index];if(item)logoFrame?.contentWindow?.postMessage({type:"VEGAS_LOGO_SET_SYMBOL",symbol:item.symbol},location.origin);}
