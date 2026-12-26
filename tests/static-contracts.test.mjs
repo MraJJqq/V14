@@ -58,7 +58,7 @@ test("V14 Gate controller restores cross-tab request coordination and history pr
 });
 test("V14 reconnect and page resume only resync the selected latest series",async()=>{
  const runtime=await read("modules/v14-runtime.js");
- assert.match(runtime,/onResync:\(\)=>\{if\(controllerReady\)void controller\.resyncLatest\(\)\.catch\(error=>console\.warn\("\[V14 Gate resync\]",error\)\);\}/);
+ assert.match(runtime,/onResync:\(\)=>\{if\(controllerReady\)void controller\.resyncLatest\(\)\.catch\(error=>\{/);assert.match(runtime,/recoverSeries\(state\.symbol,state\.timeframe,"websocket-reconnect-resync"\)/);
  assert.match(runtime,/subscriptionManager\?\.start\(\);if\(maintenance\)void maintenance\.resume\(\);else void controller\.resyncLatest\(\);refreshDrawingLayout\(\)/);
 });
 
@@ -88,5 +88,5 @@ test("V14 WebSocket resync is latest-only and delegates detected gaps to persist
  assert.match(match[1],/fetchLatest/);
  assert.doesNotMatch(match[1],/repairSeries\(/);
  assert.match(match[1],/latest-resync-repair-needed/);
- assert.match(runtime,/backfill\.requestRepair\(state\.symbol,state\.timeframe\)/);
+ assert.match(runtime,/recoverSeries\(state\.symbol,state\.timeframe,"controller-integrity"\)/);assert.match(runtime,/backfill\.requestRepair\(symbol,tf\)/);
 });
