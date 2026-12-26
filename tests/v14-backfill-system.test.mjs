@@ -63,7 +63,8 @@ test("V14 requestRepair abort cancels only its waiter, not the shared queue task
   const tf=GATE_TIMEFRAMES[0];complete.delete(tf);
   controller.repairSeries=async(item,timeframe)=>{await new Promise(resolve=>{release=resolve});complete.add(timeframe)};
   const aborter=new AbortController(),job=backfill.requestRepair("SOL",tf,{signal:aborter.signal});
-  await new Promise(resolve=>setTimeout(resolve,0));aborter.abort();
+  for(let i=0;i<50&&!release;i++)await new Promise(resolve=>setTimeout(resolve,1));
+  assert.equal(typeof release,"function","backfill repair must start before abort");aborter.abort();
   await assert.rejects(job,error=>error.name==="AbortError");
   release();
   for(let i=0;i<20&&!complete.has(tf);i++)await new Promise(resolve=>setTimeout(resolve,0));
