@@ -85,13 +85,30 @@ export function createV14BackfillSystem({controller,instruments=[],isHidden=()=>
  }
  function suspend(){if(stopped)return;paused=true;clearRetry();const marker=readLifecycleMarker()||{};writeLifecycleMarker({...marker,backgroundAt:Number.isFinite(marker.backgroundAt)?marker.backgroundAt:Date.now(),backgroundRecordedAt:Date.now()});emit({status:"backfill-paused"});}
  async function resume(){if(stopped||isHidden())return false;paused=false;const interrupted=await recoverInterruptedLifecycle();if(interrupted)await ensureTasks();return runQueue();}
- async function requestRepair(symbol,timeframe){
+ async function requestRepair(symbol,timeframe,{signal}={}){
   const instrument=instruments.find(item=>item.symbol===symbol);
   if(!instrument||!GATE_TIMEFRAMES.includes(timeframe))throw new TypeError("Unsupported V14 backfill target");
+  const abortError=()=>{const error=new Error("Backfill repair waiter aborted");error.name="AbortError";return error;};
+  if(signal?.aborted)throw abortError();
   const id=keyOf(instrument.gateContract||instrument.contract,timeframe);
   const old=(await readAll()).find(task=>task.id===id)||{};
-  await writeTask({...old,id,symbol,contract:instrument.gateContract||instrument.contract,timeframe,status:"pending",attempt:0,nextRetryAt:0,lastError:null});
-  if(!paused)void runQueue();
+  const alreadyComplete=old.status==="completed"&&await controller.isSeriesComplete(instrument,timeframe).catch(()=>false);
+  if(alreadyComplete)return true;
+  if(old.status!=="running")await writeTask({...old,id,symbol,contract:instrument.gateContract||instrument.contract,timeframe,status:"pending",attempt:0,nextRetryAt:0,lastError:null});
+  if(paused||stopped)throw new Error("V14 backfill queue is not active");
+  const work=(async()=>{
+   await runQueue();
+   if(signal?.aborted)throw abortError();
+   const task=(await readAll()).find(item=>item.id===id);
+   const complete=task?.status==="completed"&&await controller.isSeriesComplete(instrument,timeframe).catch(()=>false);
+   if(!complete)throw new Error(task?.lastError||"V14 backfill task did not reach verified completion");
+   return true;
+  })();
+  if(!signal)return work;
+  let onAbort;
+  const aborted=new Promise((_,reject)=>{onAbort=()=>reject(abortError());signal.addEventListener("abort",onAbort,{once:true});});
+  try{return await Promise.race([work,aborted]);}
+  finally{signal.removeEventListener("abort",onAbort);}
  }
  async function exportDiagnostics(){const tasks=await readAll(),counts={pending:0,running:0,completed:0,failed:0};for(const task of tasks)counts[task.status]=(counts[task.status]||0)+1;return {database:DB_NAME,total:tasks.length,counts,tasks};}
  function destroy(){if(stopped)return;if(!paused){const marker=readLifecycleMarker()||{};writeLifecycleMarker({...marker,backgroundAt:Number.isFinite(marker.backgroundAt)?marker.backgroundAt:Date.now(),backgroundRecordedAt:Date.now()});}stopped=true;paused=true;clearRetry();if(dbPromise)void dbPromise.then(d=>d.close()).catch(()=>{});}
