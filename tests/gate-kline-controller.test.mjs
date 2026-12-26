@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import {
- normalizeGateCandle, aggregateGateTwoHourCandles, findGateCandleGaps, expectedGateCandleStart, buildGateEmaArrays
+ normalizeGateCandle, aggregateGateTwoHourCandles, findGateCandleGaps, expectedGateCandleStart, buildGateEmaArrays, dedupeGateCandleBuckets
 } from "../kline/gate-kline-controller.js";
 
 test("2H aggregation uses UTC+8 even-hour boundaries and exact OHLCV sums",()=>{const start=Date.UTC(2026,11,23,0,0,0)/1000,first={t:start,o:100,h:115,l:95,c:110,v:4,q:400},second={t:start+3600,o:110,h:130,l:90,c:120,v:5,q:500};assert.deepEqual(aggregateGateTwoHourCandles([first,second],(start+5400)*1000),[{t:start,o:100,h:130,l:90,c:120,v:9,q:900}]);assert.equal(aggregateGateTwoHourCandles([first,second],(start+5400)*1000)[0].t%7200,0);});
@@ -49,4 +49,29 @@ test("left-edge history pagination loads older Gate candles incrementally withou
  assert.match(view,/iAt\(0\)>32/);
  assert.match(view,/resolveViewportRight\(C,viewportState,W\)/);
  assert.match(runtime,/onHistoryEdge:\(\)=>\{if\(controllerReady&&controller\)return controller\.loadOlderHistory\(\);\}/);
+});
+
+test("Gate candles with different timestamps in one timeframe bucket collapse to one canonical candle",()=>{
+ const start=Date.UTC(2026,11,26,8,0,0)/1000;
+ const rows=dedupeGateCandleBuckets("1H",[
+  {t:start,o:100,h:105,l:99,c:102,v:2,q:200},
+  {t:start+37,o:102,h:108,l:101,c:107,v:3,q:321}
+ ]);
+ assert.equal(rows.length,1);
+ assert.equal(rows[0].t,start);
+ assert.equal(rows[0].c,107);
+ assert.equal(rows[0].v,3);
+});
+test("Gate daily candle buckets remain aligned to UTC+8 midnight",()=>{
+ const start=Date.UTC(2026,11,25,16,0,0)/1000;
+ const rows=dedupeGateCandleBuckets("D",[
+  {t:start,o:100,h:105,l:99,c:102,v:2,q:200},
+  {t:start+3600,o:102,h:108,l:101,c:107,v:3,q:321}
+ ]);
+ assert.equal(rows.length,1);
+ assert.equal(rows[0].t,start);
+});
+test("Gate REST daily history explicitly requests UTC+8",async()=>{
+ const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
+ assert.match(source,/timezone:tf==="D"\?"utc8":undefined/);
 });
