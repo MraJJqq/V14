@@ -56,11 +56,12 @@ test("V14 requestRepair abort cancels only its waiter, not the shared queue task
  globalThis.localStorage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,String(value))};
  const complete=new Set(),instrument={symbol:"SOL",contract:"SOL_USDT",gateContract:"SOL_USDT"};
  let release;
- const controller={async isSeriesComplete(item,tf){return complete.has(tf)},async repairSeries(item,tf){await new Promise(resolve=>{release=resolve});complete.add(tf)}};
+ const controller={async isSeriesComplete(item,tf){return complete.has(tf)},async repairSeries(item,tf){complete.add(tf)}};
  const backfill=createV14BackfillSystem({controller,instruments:[instrument],isHidden:()=>false});
  try{
   await backfill.start();
   const tf=GATE_TIMEFRAMES[0];complete.delete(tf);
+  controller.repairSeries=async(item,timeframe)=>{await new Promise(resolve=>{release=resolve});complete.add(timeframe)};
   const aborter=new AbortController(),job=backfill.requestRepair("SOL",tf,{signal:aborter.signal});
   await new Promise(resolve=>setTimeout(resolve,0));aborter.abort();
   await assert.rejects(job,error=>error.name==="AbortError");
