@@ -47,8 +47,8 @@ export function createRuntimeRecoverySupervisor({
   if(destroyed||isHidden()||typeof repair!=="function")return false;
   const key=keyOf(symbol,timeframe);
   if(repairInFlight.has(key))return repairInFlight.get(key);
-  const last=repairAttemptAt.get(key)||0,remaining=repairCooldownMs-(now()-last);
-  if(remaining>0){emit("repair-cooldown",{symbol,timeframe,remaining,reason});return false;}
+  const last=repairAttemptAt.get(key);
+  if(last!==undefined){const remaining=repairCooldownMs-(now()-last);if(remaining>0){emit("repair-cooldown",{symbol,timeframe,remaining,reason});return false;}}
   repairAttemptAt.set(key,now());
   const job=Promise.resolve().then(repair).then(result=>{
    emit("repair-complete",{symbol,timeframe,reason});
