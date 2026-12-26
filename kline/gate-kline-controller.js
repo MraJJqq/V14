@@ -24,13 +24,20 @@ function normalize(raw){
  return row;
 }
 export function aggregateGateTwoHourCandles(input,now=Date.now()){
- const source=merge((Array.isArray(input)?input:[]).map(normalize).filter(Boolean)),groups=new Map(),nowSeconds=Number(now)/1000;
+ const source=merge("1H",(Array.isArray(input)?input:[]).map(normalize).filter(Boolean)),groups=new Map(),nowSeconds=Number(now)/1000;
  for(const row of source){const start=Math.floor(row.t/7200)*7200;let group=groups.get(start);if(!group){group={first:null,second:null};groups.set(start,group);}if(row.t===start)group.first=row;else if(row.t===start+3600)group.second=row;}
  const out=[];
  for(const [start,group] of [...groups].sort((a,b)=>a[0]-b[0])){const first=group.first,second=group.second;if(first&&second)out.push({t:start,o:first.o,h:Math.max(first.h,second.h),l:Math.min(first.l,second.l),c:second.c,v:first.v+second.v,q:first.q+second.q});else if(first&&nowSeconds>=start&&nowSeconds<start+7200)out.push({...first,t:start});}
  return out;
 }
-function merge(...sets){const map=new Map();for(const rows of sets)for(const row of rows||[])if(row)map.set(row.t,row);return [...map.values()].sort((a,b)=>a.t-b.t);}
+function merge(tf,...sets){
+ const step=TF[tf],offset=tf==="D"?8*3600:0,map=new Map();
+ for(const rows of sets)for(const row of rows||[])if(row&&Number.isFinite(Number(row.t))){
+  const sourceT=Number(row.t),bucket=Math.floor((sourceT+offset)/step)*step-offset,previous=map.get(bucket);
+  if(!previous||Number(row.sourceTime||0)>Number(previous.row.sourceTime||0)||(Number(row.sourceTime||0)===Number(previous.row.sourceTime||0)&&sourceT>=previous.sourceT))map.set(bucket,{row:{...row,t:bucket},sourceT});
+ }
+ return [...map.values()].map(item=>item.row).sort((a,b)=>a.t-b.t);
+}
 function gaps(rows,tf){const step=TF[tf],out=[];for(let i=1;i<rows.length;i++){const count=Math.round((rows[i].t-rows[i-1].t)/step)-1;if(count>0)out.push({from:rows[i-1].t+step,to:rows[i].t-step,count});}return out;}
 function aligned(rows,tf){const offset=tf==="D"?8*3600:0;return rows.filter(row=>(row.t+offset)%TF[tf]!==0).length;}
 function expected(tf,now){const step=TF[tf],offset=tf==="D"?8*3600:0;return Math.floor((Math.floor(now/1000)+offset)/step)*step-offset-step;}
@@ -104,11 +111,28 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
  async function retry(fn,attempts=1){let error;for(let i=0;i<attempts;i++){try{return await fn();}catch(e){error=e;if(i===attempts-1)break;await delay(Math.min(8000,500*2**i));}}throw error;}
  async function syncServerTime(){lastServerSyncAttemptAt=Date.now();const before=Date.now(),response=await fetch(API+"/api/v4/spot/time",{cache:"no-store"});if(!response.ok)throw new Error("Gate server time HTTP "+response.status);const json=await response.json(),raw=Number(json.server_time),time=raw>1e12?raw:raw*1000,after=Date.now();if(!Number.isFinite(time))throw new Error("Gate server time invalid");serverOffset=time-(before+after)/2;lastServerSyncAt=after;return serverOffset;}
  async function refreshServerTimeIfStale(){const now=Date.now();if(now-lastServerSyncAt>30*60*1000&&now-lastServerSyncAttemptAt>5*60*1000)await retry(syncServerTime);}
+ async function replaceSeriesRows(key,rows){
+  const d=await db();
+  return new Promise((resolve,reject)=>{const tx=d.transaction("candles","readwrite"),store=tx.objectStore("candles"),index=store.index("series"),cursor=index.openCursor(IDBKeyRange.only(key));
+   cursor.onsuccess=()=>{const item=cursor.result;if(item){item.delete();item.continue();return;}const sourceTime=Date.now()+serverOffset;for(const row of rows)store.put({...row,key,source:"bucket-dedupe",sourceTime,updatedAt:Date.now()});};
+   tx.oncomplete=()=>{invalidateHotCaches(key);resolve()};tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error("IndexedDB bucket dedupe aborted"));
+  });
+ }
  async function readSeries(key){
   const hot=getHotSeries(key);if(hot)return hot;
-  const d=await db();return new Promise((resolve,reject)=>{const r=d.transaction("candles","readonly").objectStore("candles").index("series").getAll(IDBKeyRange.only(key));r.onsuccess=()=>{const rows=r.result.map(({t,o,h,l,c,v,q})=>({t,o,h,l,c,v,q})).sort((a,b)=>a.t-b.t);setHotSeries(key,rows);resolve(rows)};r.onerror=()=>reject(r.error);});
+  const d=await db();return new Promise((resolve,reject)=>{const r=d.transaction("candles","readonly").objectStore("candles").index("series").getAll(IDBKeyRange.only(key));
+   r.onsuccess=async()=>{try{
+    const tf=key.slice(key.lastIndexOf(":")+1),raw=r.result.map(({t,o,h,l,c,v,q,sourceTime})=>({t,o,h,l,c,v,q,sourceTime})).sort((a,b)=>a.t-b.t);
+    const rows=merge(tf,raw).map(({t,o,h,l,c,v,q})=>({t,o,h,l,c,v,q}));
+    const changed=rows.length!==raw.length||rows.some((row,index)=>row.t!==raw[index]?.t);
+    if(changed)await replaceSeriesRows(key,rows);
+    setHotSeries(key,rows);resolve(rows);
+   }catch(error){reject(error)}};
+   r.onerror=()=>reject(r.error);
+  });
  }
  async function countSeriesRows(key){
+  await readSeries(key);
   const d=await db();
   return new Promise((resolve,reject)=>{const request=d.transaction("candles","readonly").objectStore("candles").index("series").count(IDBKeyRange.only(key));request.onsuccess=()=>resolve(request.result||0);request.onerror=()=>reject(request.error);});
  }
@@ -117,7 +141,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   const d=await db();return new Promise((resolve,reject)=>{const r=d.transaction("meta","readonly").objectStore("meta").get(key);r.onsuccess=()=>{const value=r.result||null;touchCache(hotMetaCache,key,value);resolve(value)};r.onerror=()=>reject(r.error);});
  }
  async function writeRows(key,rows,source,sourceTime=Date.now()+serverOffset){
-  if(!rows.length)return [];const d=await db();
+  rows=merge(key.slice(key.lastIndexOf(":")+1),rows);if(!rows.length)return [];const d=await db();
   return new Promise((resolve,reject)=>{const tx=d.transaction(["candles","meta"],"readwrite"),store=tx.objectStore("candles"),accepted=[];
    for(const row of rows){const get=store.get([key,row.t]);get.onsuccess=()=>{const old=get.result;if(!old||Number(old.sourceTime||0)<=sourceTime){const written={...row,sourceTime};store.put({...written,key,source,sourceTime,updatedAt:Date.now()});accepted.push(written);}};}
    const meta=tx.objectStore("meta"),getMeta=meta.get(key);getMeta.onsuccess=()=>meta.put({...getMeta.result,key,updatedAt:Date.now(),lastSource:source,lastWriteCount:rows.length});
@@ -193,7 +217,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
  async function applyView(rows,meta,verified,token=selectionToken,symbol=current.symbol,contract=current.contract,tf=current.timeframe){
   const matches=()=>token===selectionToken&&current.symbol===symbol&&current.contract===contract&&current.timeframe===tf;
   if(!matches())return false;
-  const key=seriesKey(contract,tf),previousActiveKey=activeKey;
+  const key=seriesKey(contract,tf),previousActiveKey=activeKey;rows=merge(tf,rows);
   activeKey=key;activeRows=rows;activeMeta=meta;activeVerified=verified;
   setHotSeries(key,rows);if(meta)touchCache(hotMetaCache,key,meta);
   const now=Date.now()+serverOffset,check=integrity(rows,tf,now),revision=(emaBuildVersion.get(key)||0)+1;
@@ -207,13 +231,13 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   return true;
  }
  async function fetchLatest(contract,tf){
-  const sourceTf=tf==="2H"?"1H":tf,rows=(await request("/api/v4/futures/usdt/candlesticks",{contract,interval:WS_INTERVALS[sourceTf],limit:PAGE},undefined,"latest")).map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);
+  const sourceTf=tf==="2H"?"1H":tf,rows=(await request("/api/v4/futures/usdt/candlesticks",{contract,interval:WS_INTERVALS[sourceTf],limit:PAGE,timezone:tf==="D"?"utc8":undefined},undefined,"latest")).map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);
   return tf==="2H"?aggregateGateTwoHourCandles(rows,Date.now()+serverOffset):rows;
  }
  async function fetchHistory(contract,tf,start,end){
   const sourceTf=tf==="2H"?"1H":tf,from=Math.floor(align(start,sourceTf)/1000),to=Math.floor(align(end,sourceTf)/1000);
   if(to<=from)return [];
-  const rows=(await request("/api/v4/futures/usdt/candlesticks",{contract,interval:WS_INTERVALS[sourceTf],from,to})).map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);
+  const rows=(await request("/api/v4/futures/usdt/candlesticks",{contract,interval:WS_INTERVALS[sourceTf],from,to,timezone:tf==="D"?"utc8":undefined})).map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);
   return tf==="2H"?aggregateGateTwoHourCandles(rows,Date.now()+serverOffset):rows;
  }
  async function probeHistoryBoundary(contract,tf,key,oldest,meta){
@@ -221,7 +245,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   const secondTo=firstFrom-1,secondFrom=Math.max(0,secondTo-span+1);
   const first=firstTo>=firstFrom?await retry(()=>fetchHistory(contract,tf,firstFrom*1000,firstTo*1000)):[];
   const second=secondTo>=secondFrom?await retry(()=>fetchHistory(contract,tf,secondFrom*1000,secondTo*1000)):[];
-  const recovered=merge(first,second);
+  const recovered=merge(tf,first,second);
   if(recovered.length)return {rows:recovered};
   const probeWindows=[{from:firstFrom,to:firstTo},{from:secondFrom,to:secondTo}],previous=meta?.historyBoundaryCandidate,now=Date.now();
   const same=previous?.seriesKey===key&&previous?.timeframe===tf&&previous?.oldestTimestamp===oldest&&Array.isArray(previous.probeWindows)&&previous.probeWindows.length===2&&previous.probeWindows.every((window,index)=>window.from===probeWindows[index].from&&window.to===probeWindows[index].to);
@@ -235,7 +259,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
    const requestSelectionToken=selectionToken;await refreshServerTimeIfStale();const requestStartedAt=Date.now()+serverOffset;diagnostics.repairs++;
    let rows=await readSeries(key),meta=await readMeta(key);
    const latest=await retry(()=>fetchLatest(contractOf(instrument),tf));
-   rows=merge(rows,latest);if(latest.length){await writeRows(key,latest,"rest-latest",requestStartedAt);rows=await readSeries(key);lastBySeries.set(key,rows.at(-1)?.t??0);}
+   rows=merge(tf,rows,latest);if(latest.length){await writeRows(key,latest,"rest-latest",requestStartedAt);rows=await readSeries(key);lastBySeries.set(key,rows.at(-1)?.t??0);}
    if(current.symbol===instrument.symbol&&current.contract===contractOf(instrument)&&current.timeframe===tf){const liveMeta=await readMeta(key),liveCheck=integrity(rows,tf,Date.now()+serverOffset);await applyView(rows,liveMeta,Boolean(liveMeta?.historyBoundaryReached&&liveCheck.ok&&isValidHistoryBoundaryProof(liveMeta.historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:rows[0]?.t??null,status:liveMeta.historyBoundaryStatus})),requestSelectionToken,instrument.symbol,contractOf(instrument),tf);}
    let pageCount=0,historyBoundaryProof=meta?.historyBoundaryProof||null,historyBoundaryStatus=meta?.historyBoundaryStatus||null,boundaryCandidate=meta?.historyBoundaryCandidate||null,boundaryPending=false;
    let historyBoundaryReached=meta?.historyBoundaryReached===true&&isValidHistoryBoundaryProof(historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:rows[0]?.t??null,status:historyBoundaryStatus})&&!forceHistory;
@@ -247,16 +271,16 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
      pageCount++;diagnostics.historyPages++;
      if(!page.length){
       const probe=await probeHistoryBoundary(contractOf(instrument),tf,key,cursor,meta);
-      if(probe.rows?.length){rows=merge(rows,probe.rows);cursor=rows[0].t;boundaryCandidate=null;meta={...meta,historyBoundaryCandidate:null};continue;}
+      if(probe.rows?.length){rows=merge(tf,rows,probe.rows);cursor=rows[0].t;boundaryCandidate=null;meta={...meta,historyBoundaryCandidate:null};continue;}
       if(probe.proof){historyBoundaryReached=true;historyBoundaryProof=probe.proof;historyBoundaryStatus=probe.status;boundaryCandidate=null;break;}
       boundaryCandidate=probe.candidate;boundaryPending=true;break;
      }
      const older=page.filter(row=>row.t<cursor);
      if(!older.length){throw new Error("Gate 历史分页游标没有向前推进");}
-     rows=merge(rows,older);cursor=older[0].t;
+     rows=merge(tf,rows,older);cursor=older[0].t;
      if(page.length<PAGE&&page[0].t*1000>start+TF[tf]*1000){
       const probe=await probeHistoryBoundary(contractOf(instrument),tf,key,cursor,meta);
-      if(probe.rows?.length){rows=merge(rows,probe.rows);cursor=rows[0].t;boundaryCandidate=null;meta={...meta,historyBoundaryCandidate:null};continue;}
+      if(probe.rows?.length){rows=merge(tf,rows,probe.rows);cursor=rows[0].t;boundaryCandidate=null;meta={...meta,historyBoundaryCandidate:null};continue;}
       if(probe.proof){historyBoundaryReached=true;historyBoundaryProof=probe.proof;historyBoundaryStatus=probe.status;boundaryCandidate=null;break;}
       boundaryCandidate=probe.candidate;boundaryPending=true;break;
      }
@@ -273,7 +297,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
      if(!page.length)break;
      const older=page.filter(row=>row.t*1000<end);
      if(!older.length)break;
-     rows=merge(rows,older);const next=older[0].t*1000;if(next>=end)break;end=next;
+     rows=merge(tf,rows,older);const next=older[0].t*1000;if(next>=end)break;end=next;
     }
    }
    await writeRows(key,rows,"rest-repair",requestStartedAt);
@@ -308,7 +332,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
     const probe=await probeHistoryBoundary(contract,tf,key,oldest,meta);
     if(probe.rows?.length){
      await writeRows(key,probe.rows,"rest-history-edge",Date.now()+serverOffset);
-     const expanded=merge(await readSeries(key),activeKey===key?activeRows:[]);
+     const expanded=merge(tf,await readSeries(key),activeKey===key?activeRows:[]);
      if(token===selectionToken&&current.symbol===symbol&&current.contract===contract&&current.timeframe===tf)await applyView(expanded,await readMeta(key),false,token,symbol,contract,tf);
      emit("history-edge-loaded",{symbol,timeframe:tf,count:probe.rows.length,total:expanded.length});
      return {loaded:probe.rows.length,total:expanded.length};
@@ -324,7 +348,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
     return {loaded:0,pending:true};
    }
    await writeRows(key,older,"rest-history-edge",Date.now()+serverOffset);
-   const expanded=merge(await readSeries(key),activeKey===key?activeRows:[]);
+   const expanded=merge(tf,await readSeries(key),activeKey===key?activeRows:[]);
    if(token===selectionToken&&current.symbol===symbol&&current.contract===contract&&current.timeframe===tf){
     const nextMeta=await readMeta(key);
     await applyView(expanded,nextMeta,false,token,symbol,contract,tf);
@@ -351,13 +375,13 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
  async function ingestRealtimeNow(contract,tf,incoming,streamMeta={}){
   if(destroyed||!LABELS.includes(tf)||!Array.isArray(incoming)||!incoming.length)return;
   const instrument=instruments.find(item=>contractOf(item)===contract);if(!instrument)return;
-  const key=seriesKey(contract,tf);let rows=incoming.map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);if(!rows.length)return;
+  const key=seriesKey(contract,tf);let rows=merge(tf,incoming.map(normalize).filter(Boolean));if(!rows.length)return;
   diagnostics.wsCandles+=rows.length;
   let last=lastBySeries.get(key);
   if(last===undefined){const cached=await readSeries(key);last=cached.at(-1)?.t??0;lastBySeries.set(key,last);}
   rows=rows.filter(row=>!last||row.t>=last);if(!rows.length)return;let gap=false;for(const row of rows){if(last&&row.t>last+TF[tf])gap=true;if(row.t>last)last=row.t;}
   if(tf==="1H"){
-   const sourceRows=merge(await readSeries(seriesKey(contract,"1H")),rows).slice(-8);
+   const sourceRows=merge("1H",await readSeries(seriesKey(contract,"1H")),rows).slice(-8);
    const derived=aggregateGateTwoHourCandles(sourceRows,Date.now()+serverOffset);
    if(derived.length)void ingestRealtime(contract,"2H",derived,{...streamMeta,derivedFrom:"1H"}).catch(error=>emit("two-hour-aggregation-failed",{symbol:instrument.symbol,timeframe:"2H",error:String(error)}));
   }
@@ -365,7 +389,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   lastBySeries.set(key,last);
   const activeToken=selectionToken;
   if(current.symbol===instrument.symbol&&current.contract===contract&&current.timeframe===tf){
-   const merged=merge(activeRows,rows);
+   const merged=merge(tf,activeRows,rows);
    if(activeToken===selectionToken&&current.symbol===instrument.symbol&&current.contract===contract&&current.timeframe===tf){
     const previousRows=activeRows,previousLatest=previousRows.at(-1)?.t??0,latest=merged.at(-1)?.t??0;
     const candleRolled=latest>previousLatest;
