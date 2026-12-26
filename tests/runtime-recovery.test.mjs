@@ -51,6 +51,23 @@ test("thrown repair errors are retried and exhaustion is reported",async()=>{
  assert.equal(events.some(e=>e.status==="repair-complete"),false);
 });
 
+test("repair waits while hidden and resumes when page becomes visible",async()=>{
+ let hidden=false,calls=0;
+ const delays=[];
+ const recovery=createRuntimeRecoverySupervisor({
+  retryDelays:[5],
+  isHidden:()=>hidden,
+  delayImpl:async ms=>{delays.push(ms);if(ms===1000)hidden=false;}
+ });
+ assert.equal(await recovery.requestRepair("ADA","1H",async()=>{
+  calls++;
+  if(calls===1){hidden=true;return false;}
+  return true;
+ }),true);
+ assert.equal(calls,2);
+ assert.deepEqual(delays,[5,1000]);
+});
+
 test("destroy aborts in-flight repair and suppresses late completion events",async()=>{
  let release,signal;
  const events=[],recovery=createRuntimeRecoverySupervisor({onState:e=>events.push(e)});
