@@ -4,7 +4,7 @@ import "fake-indexeddb/auto";
 import { createV14BackfillSystem } from "../kline/v14-backfill-system.js";
 import { GATE_TIMEFRAMES } from "../kline/gate-kline-controller.js";
 
-test("V14 backfill persists completion and rechecks all series after a hidden lifecycle window",async()=>{
+test("V14 backfill persists completion and repairs only incomplete series after a hidden lifecycle window",async()=>{
  const previousStorage=globalThis.localStorage;
  const values=new Map();
  globalThis.localStorage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,String(value))};
@@ -21,10 +21,13 @@ test("V14 backfill persists completion and rechecks all series after a hidden li
   assert.equal(report.counts.completed,GATE_TIMEFRAMES.length);
   assert.equal(calls.length,GATE_TIMEFRAMES.length);
   backfill.suspend();
+  const interruptedTimeframe=GATE_TIMEFRAMES[0];
+  complete.delete(interruptedTimeframe);
   await backfill.resume();
   report=await backfill.exportDiagnostics();
   assert.equal(report.counts.completed,GATE_TIMEFRAMES.length);
-  assert.equal(calls.length,GATE_TIMEFRAMES.length*2);
+  assert.equal(calls.length,GATE_TIMEFRAMES.length+1);
+  assert.equal(calls.at(-1),interruptedTimeframe);
  }finally{
   backfill.destroy();
   if(previousStorage===undefined)delete globalThis.localStorage;else globalThis.localStorage=previousStorage;
