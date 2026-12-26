@@ -61,10 +61,15 @@ export function createRuntimeRecoverySupervisor({
   const controller=new AbortController();
   repairControllers.set(key,controller);
   const delays=Array.isArray(retryDelays)?retryDelays:[];
+  const waitUntilVisible=async()=>{
+   while(!destroyed&&!controller.signal.aborted&&isHidden())await wait(1000);
+   return !destroyed&&!controller.signal.aborted;
+  };
   const job=(async()=>{
    const maxAttempts=delays.length+1;
    for(let attempt=1;attempt<=maxAttempts;attempt++){
-    if(destroyed||controller.signal.aborted||isHidden())return false;
+    if(destroyed||controller.signal.aborted)return false;
+    if(!await waitUntilVisible())return false;
     try{
      const result=await repair(controller.signal);
      if(destroyed||controller.signal.aborted)return false;
