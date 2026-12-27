@@ -54,7 +54,7 @@ test("V14 does not replace the preserved anchor while new candles are installed"
   const setter = source.slice(start, end);
   assert.ok(setter.includes("captureCurrentViewport=false"));
   assert.ok(setter.includes("if(preserveViewport&&captureCurrentViewport&&C.length)"));
-  assert.equal(setter.includes("if(!viewportState)saveViewport()"), true);
+  assert.ok(setter.includes("else{setRight(C.length-1+RIGHT_GAP_BARS);saveViewport();"));
   assert.equal(setter.includes("lastCandleEnd=null"), true);
 });
 
