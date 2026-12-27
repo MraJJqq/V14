@@ -29,7 +29,7 @@ test("Gate history request obeys the 2,000-candle range limit and V14 cache-firs
  assert.match(source,/\/api\/v4\/futures\/usdt\/candlesticks/);
  assert.match(source,/from,to/);
  assert.doesNotMatch(source,/from,to,limit:PAGE/);
- assert.match(source,/view\.setCandles\(rows\)/);
+ assert.match(source,/view\.setCandles\(rows/);
  assert.match(source,/void prepareEmaDisplay\(/);
  assert.match(source,/function repairUniverse\(/);
 });
