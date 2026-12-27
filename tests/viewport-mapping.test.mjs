@@ -52,7 +52,7 @@ test("V14 does not replace the preserved anchor while new candles are installed"
   const end = source.indexOf("function setVegasEmaCandles", start);
   assert.ok(start >= 0 && end > start, "setCandles function exists");
   const setter = source.slice(start, end);
-  assert.equal(setter.includes("captureViewportState(C,right,barW)"), false);
+    assert.match(setter,/captureCurrentViewport=false/);\n  assert.match(setter,/if\\(preserveViewport&&captureCurrentViewport&&C\\.length\\)/);
   assert.equal(setter.includes("if(!viewportState)saveViewport()"), true);
   assert.equal(setter.includes("lastCandleEnd=null"), true);
 });
@@ -60,4 +60,4 @@ test("V14 does not replace the preserved anchor while new candles are installed"
 test("V14 removes the obsolete nearest-candle helper", async () => {
   const source = await readFile(new URL("../kline/v14-viewport-state.js", import.meta.url), "utf8");
   assert.equal(source.includes("nearestCandleIndex"), false);
-});
+});\ntest("controller captures the live viewport only for same-series updates",async()=>{const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");assert.match(source,/captureCurrentViewport:previousActiveKey===key/);assert.match(source,/captureCurrentViewport:true/)});\n
