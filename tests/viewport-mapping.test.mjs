@@ -29,7 +29,7 @@ test("V14 clears offset only after the actual final interval boundary", () => {
 });
 
 test("V14 handles UTC+8 daily candle boundaries", () => {
-  const utc8DayStart = 1798732800 - 8 * 3600;
+  const utc8DayStart = Math.floor((1798732800 + 8 * 3600) / 86400) * 86400 - 8 * 3600;
   const daily = [{ t: utc8DayStart }];
   const dailyEnd = utc8DayStart + 86400;
   assert.equal(resolveViewportRight(daily, state(dailyEnd - 60, 0.5), 320, dailyEnd), 0.5);
