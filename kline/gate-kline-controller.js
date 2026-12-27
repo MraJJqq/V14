@@ -223,7 +223,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   const now=Date.now()+serverOffset,check=integrity(rows,tf,now),revision=(emaBuildVersion.get(key)||0)+1;
   emaBuildVersion.set(key,revision);
   // K-line cache is the first display source; EMA verification/rebuild never blocks it.
-  view.setCandles(rows);
+  view.setCandles(rows,{lastCandleEnd:rows.length?align(rows.at(-1).t*1000,tf)/1000+TF[tf]:null});
   if(previousActiveKey!==key)view.setVegasEmaCandles([],{},false);
   else view.setVegasEmaCandles(rows,null,true);
   view.setHistoryStatus(symbol,check.closedCount,Boolean(verified&&meta?.historyBoundaryReached),verified&&meta?.historyBoundaryReached?(check.closedCount>=676?"ready":"exchange-history-exhausted"):"incomplete",null,tf);
@@ -397,7 +397,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
     activeKey=key;activeRows=merged;setHotSeries(key,merged);
     if(candleRolled)emaBuildVersion.set(key,(emaBuildVersion.get(key)||0)+1);
     // Paint the exchange update before local persistence or background repair.
-    view.setCandles(merged);
+    view.setCandles(merged,{lastCandleEnd:merged.length?align(merged.at(-1).t*1000,tf)/1000+TF[tf]:null});
     if(candleRolled){
      const now=Date.now()+serverOffset,computed=previousEma?incrementalEmaArrays(previousRows,merged,tf,now,previousEma):emaArrays(merged,tf,now);
      setHotEma(key,merged,computed.values,tf,now);
