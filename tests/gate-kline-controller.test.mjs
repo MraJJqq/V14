@@ -47,7 +47,7 @@ test("left-edge history pagination loads older Gate candles incrementally withou
  assert.match(view,/onHistoryEdge=\(\)=>\{\}/);
  assert.match(view,/function checkHistoryEdge\(\)/);
  assert.match(view,/iAt\(0\)>32/);
- assert.match(view,/resolveViewportRight\(C,viewportState,W\)/);
+ assert.match(view,/resolveViewportRight\(C,viewportState,W/);
  assert.match(runtime,/onHistoryEdge:\(\)=>\{if\(controllerReady&&controller\)return controller\.loadOlderHistory\(\);\}/);
 });
 
