@@ -36,9 +36,9 @@ test("V14 preserves the original anchor through a round-trip timeframe switch", 
 test("V14 does not replace the preserved anchor while new candles are installed", async () => {
   const source = await readFile(new URL("../kline/v14-kline-view.js", import.meta.url), "utf8");
   const start = source.indexOf("function setCandles(");
-  const end = source.indexOf("\\nfunction setVegasEmaCandles", start);
+  const end = source.indexOf("function setVegasEmaCandles", start);
   assert.ok(start >= 0 && end > start, "setCandles function exists");
   const setter = source.slice(start, end);
-  assert.doesNotMatch(setter, /captureViewportState\\(C,right,barW\\)/);
-  assert.match(setter, /if\\(!viewportState\\)saveViewport\\(\\)/);
+  assert.equal(setter.includes("captureViewportState(C,right,barW)"), false);
+  assert.equal(setter.includes("if(!viewportState)saveViewport()"), true);
 });
