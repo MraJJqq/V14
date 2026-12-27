@@ -63,4 +63,4 @@ test("V14 removes the obsolete nearest-candle helper", async () => {
   assert.equal(source.includes("nearestCandleIndex"), false);
 });
 
-test("controller captures the live viewport only for same-series updates",async()=>{const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");assert.ok(source.includes("captureCurrentViewport:previousActiveKey===key"));assert.ok(source.includes("captureCurrentViewport:true"));});\n
+test("controller captures the live viewport only for same-series updates",async()=>{const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");assert.ok(source.includes("captureCurrentViewport:previousActiveKey===key"));assert.ok(source.includes("captureCurrentViewport:true"));});
