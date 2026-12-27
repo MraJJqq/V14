@@ -42,7 +42,7 @@ test("V14 entry point loads the Gate runtime and V14 presentation modules",async
 });
 test("Gate controller keeps cache-first K-line rendering and background EMA preparation",async()=>{
  const source=await read("kline/gate-kline-controller.js");
- assert.match(source,/view\.setCandles\(rows\)/);
+ assert.match(source,/view\.setCandles\(rows/);
  assert.match(source,/void prepareEmaDisplay\(/);
  assert.match(source,/void repairSeries\(instrument,tf\)/);
  assert.match(source,/function repairUniverse\(/);

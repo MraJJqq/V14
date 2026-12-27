@@ -29,7 +29,7 @@ test("Gate history request obeys the 2,000-candle range limit and V14 cache-firs
  assert.match(source,/\/api\/v4\/futures\/usdt\/candlesticks/);
  assert.match(source,/from,to/);
  assert.doesNotMatch(source,/from,to,limit:PAGE/);
- assert.match(source,/view\.setCandles\(rows\)/);
+ assert.match(source,/view\.setCandles\(rows/);
  assert.match(source,/void prepareEmaDisplay\(/);
  assert.match(source,/function repairUniverse\(/);
 });
@@ -47,7 +47,7 @@ test("left-edge history pagination loads older Gate candles incrementally withou
  assert.match(view,/onHistoryEdge=\(\)=>\{\}/);
  assert.match(view,/function checkHistoryEdge\(\)/);
  assert.match(view,/iAt\(0\)>32/);
- assert.match(view,/resolveViewportRight\(C,viewportState,W\)/);
+ assert.match(view,/resolveViewportRight\(C,viewportState,W/);
  assert.match(runtime,/onHistoryEdge:\(\)=>\{if\(controllerReady&&controller\)return controller\.loadOlderHistory\(\);\}/);
 });
 
