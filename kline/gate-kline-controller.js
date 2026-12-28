@@ -485,6 +485,42 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   // fetchLatest is performed inside the locked latest-only resync routine.
   return withKlineSeriesLock(key,()=>resyncLatestUnlocked());
  }
+ async function resyncAllLatest(){
+  if(destroyed||isHidden())return [];
+  await refreshServerTimeIfStale();
+  const results=[];
+  let batch=[];
+  for(const item of instruments){
+   for(const tf of LABELS){
+    if(destroyed||isHidden())return results;
+    const key=seriesKey(contractOf(item),tf);
+    batch.push(withKlineSeriesLock(key,async()=>{
+     const token=selectionToken,startedAt=Date.now()+serverOffset;
+     const latest=await retry(()=>fetchLatest(contractOf(item),tf));
+     if(latest.length)await writeRows(key,latest,"rest-resync-all",startedAt);
+     const rows=await readSeries(key),meta=await readMeta(key);
+     lastBySeries.set(key,rows.at(-1)?.t??0);
+     const check=integrity(rows,tf,Date.now()+serverOffset);
+     if(token===selectionToken&&current.symbol===item.symbol&&current.contract===contractOf(item)&&current.timeframe===tf){
+      const proofValid=Boolean(meta?.historyBoundaryReached&&isValidHistoryBoundaryProof(meta.historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:rows[0]?.t??null,status:meta.historyBoundaryStatus}));
+      await applyView(rows,meta,proofValid&&check.ok,token,item.symbol,contractOf(item),tf);
+     }
+     return {symbol:item.symbol,timeframe:tf,needsRepair:!check.ok,gaps:check.gaps.length,misaligned:check.misaligned,latest:check.latest,expected:check.expected};
+    }).catch(error=>({symbol:item.symbol,timeframe:tf,error:String(error),needsRepair:true})));
+    if(batch.length===3){
+     const completed=await Promise.all(batch);results.push(...completed);batch=[];
+     for(const result of completed){if(result.needsRepair){const itemRef=instruments.find(value=>value.symbol===result.symbol);if(itemRef)void repairSeries(itemRef,result.timeframe).catch(error=>emit("all-series-resync-repair-failed",{symbol:result.symbol,timeframe:result.timeframe,error:String(error)}));}}
+     await delay(100);
+    }
+   }
+  }
+  if(batch.length){
+   const completed=await Promise.all(batch);results.push(...completed);
+   for(const result of completed){if(result.needsRepair){const itemRef=instruments.find(value=>value.symbol===result.symbol);if(itemRef)void repairSeries(itemRef,result.timeframe).catch(error=>emit("all-series-resync-repair-failed",{symbol:result.symbol,timeframe:result.timeframe,error:String(error)}));}}
+  }
+  emit("all-series-latest-resync-complete",{series:results.length,needsRepair:results.filter(item=>item.needsRepair).length,failed:results.filter(item=>item.error).length});
+  return results;
+ }
  function repairUniverse(options={skipActive:true,instruments}){
   if(universeRepairPromise){if(options.skipActive===false)universeRepairAgain=options;return universeRepairPromise;}
   const job=(async()=>{let next=options;do{for(const item of next.instruments||instruments){for(const tf of LABELS){if(destroyed||isHidden())return;if(next.skipActive!==false&&item.symbol===current.symbol&&tf===current.timeframe)continue;try{await repairSeries(item,tf);}catch(error){console.warn("[V13 Gate background repair]",item.symbol,tf,error);}await delay(120);}}next=universeRepairAgain;universeRepairAgain=null;}while(next&&!destroyed&&!isHidden());})().finally(()=>{if(universeRepairPromise===job)universeRepairPromise=null;});
@@ -499,6 +535,6 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
  }
  async function initialize(){try{await syncServerTime();initialized=true;return true;}catch(error){initialized=true;emit("server-time-unavailable",{error:String(error)});return false;}}
  function destroy(){destroyed=true;selectionToken++;for(const timer of retryTimers.values())clearTimeout(timer);retryTimers.clear();for(const job of repairing.values())void job.catch(()=>{});hotCacheChannel?.close();hotSeriesCache.clear();hotMetaCache.clear();hotEmaCache.clear();}
- return Object.freeze({initialize,select,loadOlderHistory,ingestRealtime,resyncLatest,repairUniverse,repairSeries,isSeriesComplete,exportDiagnostics,destroy,get state(){return Object.freeze({...current,serverOffset,rows:activeRows.length,verified:activeVerified});},get serverOffset(){return serverOffset;},get maintenanceState(){const running=repairing.size>0||ingestQueues.size>0||Boolean(universeRepairPromise);return Object.freeze({known:true,backfillRunning:!initialized||running,backfillRetryPending:retryTimers.size>0,maintenanceRunning:running,maintenancePending:false,maintenanceSuspended:isHidden(),destroyed});}});
+ return Object.freeze({initialize,select,loadOlderHistory,ingestRealtime,resyncLatest,resyncAllLatest,repairUniverse,repairSeries,isSeriesComplete,exportDiagnostics,destroy,get state(){return Object.freeze({...current,serverOffset,rows:activeRows.length,verified:activeVerified});},get serverOffset(){return serverOffset;},get maintenanceState(){const running=repairing.size>0||ingestQueues.size>0||Boolean(universeRepairPromise);return Object.freeze({known:true,backfillRunning:!initialized||running,backfillRetryPending:retryTimers.size>0,maintenanceRunning:running,maintenancePending:false,maintenanceSuspended:isHidden(),destroyed});}});
 }
 export { LABELS as GATE_TIMEFRAMES, WS_INTERVALS as GATE_WS_INTERVALS, TF as GATE_TIMEFRAME_SECONDS, seriesKey as gateSeriesKey, normalize as normalizeGateCandle, gaps as findGateCandleGaps, aligned as countMisalignedGateCandles, expected as expectedGateCandleStart, align as alignGateCandleBoundary, integrity as checkGateSeriesIntegrity, closedRows as getClosedGateCandles, emaArrays as buildGateEmaArrays, merge as dedupeGateCandleBuckets };
