@@ -90,3 +90,21 @@ test("V14 WebSocket resync is latest-only and delegates detected gaps to persist
  assert.match(match[1],/latest-resync-repair-needed/);
  assert.match(runtime,/recoverSeries\(state\.symbol,state\.timeframe,"controller-integrity"\)/);assert.match(runtime,/backfill\.requestRepair\(symbol,tf(?:,\{signal\})?\)/);
 });
+
+
+test("K-line integrity fixes require cross-tab coordination and recover each task safely",async()=>{
+ const controller=await read("kline/gate-kline-controller.js"),series=await read("kline/series-coordinator.js"),requests=await read("kline/cross-tab-request-cache.js");
+ const backfill=await read("kline/v14-backfill-system.js"),lifecycle=await read("modules/shared/page-lifecycle-v14.js");
+ assert.match(series,/failClosed:\s*true/);
+ assert.match(requests,/failClosed:\s*true/);
+ assert.doesNotMatch(requests,/CoordinationUnavailableError"\)\s*return work\(signal\)/);
+ assert.match(controller,/async function ingestRealtimeNow\(contract,tf,incoming,streamMeta=\{\}\)\{/);
+ assert.match(controller,/withKlineSeriesLock\(key,\(\)=>ingestRealtimeNowUnlocked/);
+ assert.doesNotMatch(controller,/rows=rows\.filter\(row=>!last\|\|row\.t>=last\)/);
+ assert.match(controller,/closedCorrection/);
+ assert.match(backfill,/async function claimTask\(id,now\)/);
+ assert.match(backfill,/leaseUntil/);
+ assert.match(backfill,/finishOwnedTask/);
+ assert.match(lifecycle,/addEventListener\("offline"/);
+ assert.match(lifecycle,/addEventListener\("online"/);
+});
