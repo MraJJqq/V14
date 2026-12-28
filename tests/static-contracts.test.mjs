@@ -83,7 +83,7 @@ test("V14 Gate history boundary proof requires two empty windows and two rounds 
 
 test("V14 selected-series resync remains latest-only and delegates detected gaps to persistent backfill",async()=>{
  const controller=await read("kline/gate-kline-controller.js"),runtime=await read("modules/v14-runtime.js");
- const match=controller.match(/async function resyncLatest\(\)\{([\s\S]*?)\n \}/);
+ const match=controller.match(/async function resyncLatestUnlocked\(\)\{([\s\S]*?)\n \}/);
  assert.ok(match,"explicit latest-only resync worker exists");
  assert.match(match[1],/fetchLatest/);
  assert.doesNotMatch(match[1],/repairSeries\(/);
