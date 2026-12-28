@@ -414,12 +414,13 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   const persistence=writeRows(key,rows,"websocket",sourceTime).then(async accepted=>{if(activeKey===key){setHotSeries(key,activeRows);if(accepted.length<rows.length&&current.contract===contract&&current.timeframe===tf){const persisted=await readSeries(key),meta=await readMeta(key);if(activeKey===key)await applyView(persisted,meta,activeVerified,activeToken,instrument.symbol,contract,tf);}}}).catch(async error=>{
    await markIncomplete(key).catch(()=>{});
    emit("realtime-cache-write-failed",{symbol:instrument.symbol,timeframe:tf,error:String(error)});
-   try{await repairSeries(instrument,tf);}catch(repairError){emit("realtime-cache-write-repair-failed",{symbol:instrument.symbol,timeframe:tf,error:String(repairError)});}
+   void repairSeries(instrument,tf).catch(repairError=>emit("realtime-cache-write-repair-failed",{symbol:instrument.symbol,timeframe:tf,error:String(repairError)}));
   });
+  await persistence;
   if(gap){
    await markIncomplete(key);
    emit("realtime-gap",{symbol:instrument.symbol,timeframe:tf});
-   void persistence.then(()=>repairSeries(instrument,tf)).then(()=>emit("realtime-gap-repaired",{symbol:instrument.symbol,timeframe:tf})).catch(error=>emit("realtime-gap-repair-failed",{symbol:instrument.symbol,timeframe:tf,error:String(error)}));
+   void repairSeries(instrument,tf).then(()=>emit("realtime-gap-repaired",{symbol:instrument.symbol,timeframe:tf})).catch(error=>emit("realtime-gap-repair-failed",{symbol:instrument.symbol,timeframe:tf,error:String(error)}));
   }
  }
  async function ingestRealtimeNow(contract,tf,incoming,streamMeta={}){const key=seriesKey(contract,tf);return withKlineSeriesLock(key,()=>ingestRealtimeNowUnlocked(contract,tf,incoming,streamMeta));}
