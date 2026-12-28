@@ -124,17 +124,14 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
    r.onsuccess=async()=>{try{
     const tf=key.slice(key.lastIndexOf(":")+1),raw=r.result.map(({t,o,h,l,c,v,q,sourceTime})=>({t,o,h,l,c,v,q,sourceTime})).sort((a,b)=>a.t-b.t);
     const rows=merge(tf,raw).map(({t,o,h,l,c,v,q,sourceTime,source})=>({t,o,h,l,c,v,q,sourceTime,source}));
-    const changed=rows.length!==raw.length||rows.some((row,index)=>row.t!==raw[index]?.t);
-    if(changed)await replaceSeriesRows(key,rows);
+    // Normalize legacy bucket duplicates in memory; never delete/rewrite a live series from a read path.
     setHotSeries(key,rows);resolve(rows);
    }catch(error){reject(error)}};
    r.onerror=()=>reject(r.error);
   });
  }
  async function countSeriesRows(key){
-  await readSeries(key);
-  const d=await db();
-  return new Promise((resolve,reject)=>{const request=d.transaction("candles","readonly").objectStore("candles").index("series").count(IDBKeyRange.only(key));request.onsuccess=()=>resolve(request.result||0);request.onerror=()=>reject(request.error);});
+  return (await readSeries(key)).length;
  }
  async function readMeta(key){
   const hot=getHotMeta(key);if(hot!==undefined)return hot;
