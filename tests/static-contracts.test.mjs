@@ -102,6 +102,9 @@ test("K-line integrity fixes require cross-tab coordination and recover each tas
  assert.match(controller,/withKlineSeriesLock\(key,\(\)=>ingestRealtimeNowUnlocked/);
  assert.doesNotMatch(controller,/rows=rows\.filter\(row=>!last\|\|row\.t>=last\)/);
  assert.match(controller,/closedCorrection/);
+ assert.match(controller,/startRealtimeWatchdog/);
+ assert.match(controller,/realtime-watchdog-repair-failed/);
+ assert.match(controller,/currentTime-last<300000/);
  assert.match(backfill,/async function claimTask\(id,now\)/);
  assert.match(backfill,/leaseUntil/);
  assert.match(backfill,/finishOwnedTask/);
