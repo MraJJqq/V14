@@ -139,10 +139,41 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
  }
  async function writeRows(key,rows,source,sourceTime=Date.now()+serverOffset){
   rows=merge(key.slice(key.lastIndexOf(":")+1),rows);if(!rows.length)return [];const d=await db();
-  return new Promise((resolve,reject)=>{const tx=d.transaction(["candles","meta"],"readwrite"),store=tx.objectStore("candles"),accepted=[];
-   for(const row of rows){const get=store.get([key,row.t]);get.onsuccess=()=>{const old=get.result;if(!old||Number(old.sourceTime||0)<=sourceTime){const written={...row,sourceTime};store.put({...written,key,source,sourceTime,updatedAt:Date.now()});accepted.push(written);}};}
-   const meta=tx.objectStore("meta"),getMeta=meta.get(key);getMeta.onsuccess=()=>meta.put({...getMeta.result,key,updatedAt:Date.now(),lastSource:source,lastWriteCount:rows.length});
-   tx.oncomplete=()=>{invalidateHotCaches(key);resolve(accepted)};tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error("IndexedDB candle write aborted"));
+  return new Promise((resolve,reject)=>{
+   const tx=d.transaction(["candles","meta"],"readwrite"),store=tx.objectStore("candles"),meta=tx.objectStore("meta"),accepted=[];
+   let remaining=rows.length,inserted=0,metaQueued=false;
+   const updateMeta=()=>{
+    if(remaining!==0||metaQueued)return;
+    metaQueued=true;
+    const countRequest=store.index("series").count(IDBKeyRange.only(key));
+    countRequest.onsuccess=()=>{
+     const getMeta=meta.get(key);
+     getMeta.onsuccess=()=>{
+      const oldMeta=getMeta.result||{},hasCount=Number.isFinite(Number(oldMeta.candleCount));
+      const candleCount=hasCount?Number(oldMeta.candleCount)+inserted:countRequest.result||0;
+      const newestTimestamp=Math.max(Number(oldMeta.newestTimestamp)||0,...rows.map(row=>row.t));
+      const oldestTimestamp=Math.min(Number(oldMeta.oldestTimestamp)||Infinity,...rows.map(row=>row.t));
+      meta.put({...oldMeta,key,updatedAt:Date.now(),lastSource:source,lastWriteCount:accepted.length,candleCount,newestTimestamp,oldestTimestamp:Number.isFinite(oldestTimestamp)?oldestTimestamp:null});
+     };
+    };
+   };
+   for(const row of rows){
+    const get=store.get([key,row.t]);
+    get.onsuccess=()=>{
+     const old=get.result;
+     if(!old||Number(old.sourceTime||0)<=sourceTime){
+      if(!old)inserted++;
+      const written={...row,sourceTime};
+      store.put({...written,key,source,sourceTime,updatedAt:Date.now()});
+      accepted.push(written);
+     }
+     remaining--;updateMeta();
+    };
+    get.onerror=()=>{try{tx.abort()}catch(_){}};
+   }
+   tx.oncomplete=()=>{invalidateHotCaches(key);resolve(accepted)};
+   tx.onerror=()=>reject(tx.error);
+   tx.onabort=()=>reject(tx.error||new Error("IndexedDB candle write aborted"));
   });
  }
  async function writeMeta(key,value){const d=await db();return new Promise((resolve,reject)=>{const tx=d.transaction("meta","readwrite"),store=tx.objectStore("meta"),request=store.get(key);request.onsuccess=()=>store.put({...request.result,...value,key});tx.oncomplete=()=>{hotMetaCache.delete(key);try{hotCacheChannel?.postMessage({key})}catch(_){}resolve()};tx.onerror=()=>reject(tx.error);});}
