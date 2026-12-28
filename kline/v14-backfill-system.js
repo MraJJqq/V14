@@ -26,13 +26,41 @@ export function createV14BackfillSystem({controller,instruments=[],isHidden=()=>
   const d=await openDB();
   return new Promise((resolve,reject)=>{const tx=d.transaction(STORE,"readwrite");tx.objectStore(STORE).put({...task,updatedAt:Date.now()});tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(tx.error||new Error("V14 backfill task write failed"));});
  }
+ const ownerId=globalThis.crypto?.randomUUID?.()||("backfill-"+Date.now()+"-"+Math.random().toString(36).slice(2));
+ async function claimTask(id,now){
+  const d=await openDB();
+  return new Promise((resolve,reject)=>{
+   const tx=d.transaction(STORE,"readwrite"),store=tx.objectStore(STORE),request=store.get(id);
+   let claimed=null;
+   request.onsuccess=()=>{
+    const task=request.result;
+    if(!task||task.status==="completed"||(task.nextRetryAt||0)>now||(task.status==="running"&&Number(task.leaseUntil||0)>now&&task.ownerId!==ownerId))return;
+    claimed={...task,status:"running",ownerId,startedAt:now,leaseUntil:now+120000,updatedAt:now};
+    store.put(claimed);
+   };
+   request.onerror=()=>{try{tx.abort()}catch(_){}};
+   tx.oncomplete=()=>resolve(claimed);
+   tx.onerror=tx.onabort=()=>reject(tx.error||new Error("V14 backfill task claim failed"));
+  });
+ }
+ async function renewTask(id){
+  const d=await openDB();
+  return new Promise((resolve,reject)=>{
+   const tx=d.transaction(STORE,"readwrite"),store=tx.objectStore(STORE),request=store.get(id);
+   let renewed=false;
+   request.onsuccess=()=>{const task=request.result;if(task?.status==="running"&&task.ownerId===ownerId){store.put({...task,leaseUntil:Date.now()+120000,updatedAt:Date.now()});renewed=true;}};
+   request.onerror=()=>{try{tx.abort()}catch(_){}};
+   tx.oncomplete=()=>resolve(renewed);
+   tx.onerror=tx.onabort=()=>reject(tx.error||new Error("V14 backfill lease renewal failed"));
+  });
+ }
  async function ensureTasks(){
   const previous=new Map((await readAll()).map(task=>[task.id,task]));
   for(const instrument of instruments)for(const timeframe of GATE_TIMEFRAMES){
    const id=keyOf(instrument.gateContract||instrument.contract,timeframe),old=previous.get(id);
    const complete=await controller.isSeriesComplete(instrument,timeframe).catch(()=>false);
    if(complete){if(old?.status!=="completed")await writeTask({id,symbol:instrument.symbol,contract:instrument.gateContract||instrument.contract,timeframe,status:"completed",attempt:0,nextRetryAt:0,lastError:null});}
-   else if(!old||old.status==="completed"||old.status==="running")await writeTask({id,symbol:instrument.symbol,contract:instrument.gateContract||instrument.contract,timeframe,status:"pending",attempt:0,nextRetryAt:0,lastError:null});
+   else if(!old||old.status==="completed"||(old.status==="running"&&Number(old.leaseUntil||0)<=Date.now()))await writeTask({id,symbol:instrument.symbol,contract:instrument.gateContract||instrument.contract,timeframe,status:"pending",attempt:0,nextRetryAt:0,lastError:null});
   }
  }
  function readLifecycleMarker(){try{return JSON.parse(localStorage.getItem(LIFECYCLE_KEY)||"null")}catch{return null}}
@@ -57,23 +85,24 @@ export function createV14BackfillSystem({controller,instruments=[],isHidden=()=>
    while(!paused&&!stopped&&!isHidden()){
     const tasks=await readAll(),pending=tasks.filter(task=>task.status!=="completed").sort((a,b)=>(a.nextRetryAt||0)-(b.nextRetryAt||0)||String(a.id).localeCompare(String(b.id)));
     if(!pending.length){emit({status:"backfill-complete",total:tasks.length,completed:tasks.length});return true;}
-    const now=Date.now(),task=pending.find(item=>(item.nextRetryAt||0)<=now);
-    if(!task){scheduleRetry(Math.min(...pending.map(item=>item.nextRetryAt||now)));return false;}
+    const now=Date.now(),task=pending.find(item=>(item.status!=="running"||Number(item.leaseUntil||0)<=now)&&(item.nextRetryAt||0)<=now);
+    if(!task){scheduleRetry(Math.min(...pending.map(item=>Math.max(item.nextRetryAt||0,item.status==="running"?(item.leaseUntil||now+1000):0))));return false;}
     const instrument=instruments.find(item=>item.symbol===task.symbol);
     if(!instrument){await writeTask({...task,status:"failed",lastError:"instrument-not-found",nextRetryAt:now+300000});continue;}
-    await writeTask({...task,status:"running",startedAt:now});
+    const claimed=await claimTask(task.id,now);if(!claimed){await new Promise(resolve=>setTimeout(resolve,100));continue;}
+    const leaseTimer=setInterval(()=>{void renewTask(task.id).catch(()=>{});},30000);
     emit({status:"backfill-series-started",symbol:task.symbol,timeframe:task.timeframe});
     try{
      await controller.repairSeries(instrument,task.timeframe,{managed:true});
      const complete=await controller.isSeriesComplete(instrument,task.timeframe);
      if(!complete)throw new Error("series completion proof not persisted");
-     await writeTask({...task,status:"completed",attempt:0,nextRetryAt:0,lastError:null,completedAt:Date.now()});
+     await writeTask({...claimed,status:"completed",ownerId:null,leaseUntil:0,attempt:0,nextRetryAt:0,lastError:null,completedAt:Date.now()});
      emit({status:"backfill-series-completed",symbol:task.symbol,timeframe:task.timeframe});
     }catch(error){
      const attempt=(Number(task.attempt)||0)+1,nextRetryAt=Date.now()+waitMs(attempt);
-     await writeTask({...task,status:"pending",attempt,nextRetryAt,lastError:String(error?.message||error)});
+     await writeTask({...claimed,status:"pending",ownerId:null,leaseUntil:0,attempt,nextRetryAt,lastError:String(error?.message||error)});
      emit({status:"backfill-series-retry",symbol:task.symbol,timeframe:task.timeframe,attempt,nextRetryAt,error:String(error?.message||error)});
-    }
+    }finally{clearInterval(leaseTimer);}
    }
    return false;
   })().finally(()=>{running=false;runPromise=null;});
