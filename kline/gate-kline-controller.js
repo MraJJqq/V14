@@ -88,7 +88,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
  const repairing=new Map(),lastBySeries=new Map(),emaBuildVersion=new Map(),ingestQueues=new Map(),retryTimers=new Map(),retryAttempts=new Map();
  const olderHistoryLoads=new Map();
  const hotSeriesCache=new Map(),hotMetaCache=new Map(),HOT_SERIES_LIMIT=8;
- let universeRepairPromise=null,universeRepairAgain=null;
+ let universeRepairPromise=null,universeRepairAgain=null,allSeriesResyncPromise=null;
  const diagnostics={restRequests:0,wsCandles:0,repairs:0,repairFailures:0,historyPages:0};
  function touchCache(cache,key,value){cache.delete(key);cache.set(key,value);while(cache.size>HOT_SERIES_LIMIT)cache.delete(cache.keys().next().value)}
  function getHotSeries(key){if(!hotSeriesCache.has(key))return null;const value=hotSeriesCache.get(key);touchCache(hotSeriesCache,key,value);return value}
@@ -485,7 +485,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   // fetchLatest is performed inside the locked latest-only resync routine.
   return withKlineSeriesLock(key,()=>resyncLatestUnlocked());
  }
- async function resyncAllLatest(){
+ async function resyncAllLatestUnlocked(){
   if(destroyed||isHidden())return [];
   await refreshServerTimeIfStale();
   const results=[];
@@ -520,6 +520,12 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   }
   emit("all-series-latest-resync-complete",{series:results.length,needsRepair:results.filter(item=>item.needsRepair).length,failed:results.filter(item=>item.error).length});
   return results;
+ }
+ async function resyncAllLatest(){
+  if(allSeriesResyncPromise)return allSeriesResyncPromise;
+  const job=resyncAllLatestUnlocked().finally(()=>{if(allSeriesResyncPromise===job)allSeriesResyncPromise=null;});
+  allSeriesResyncPromise=job;
+  return job;
  }
  function repairUniverse(options={skipActive:true,instruments}){
   if(universeRepairPromise){if(options.skipActive===false)universeRepairAgain=options;return universeRepairPromise;}
