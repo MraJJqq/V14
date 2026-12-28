@@ -66,7 +66,7 @@ export async function withCrossTabRequestCache(key, work, signal, recoveryAttemp
   const lockName = "vegas-v14-gate-request-" + requestKey;
 
   if (!channel) {
-    return withKlineNamedLock(lockName, () => work(signal), { signal });
+    return withKlineNamedLock(lockName, () => work(signal), { signal, failClosed: true });
   }
 
   const requestId = makeId();
@@ -144,7 +144,7 @@ export async function withCrossTabRequestCache(key, work, signal, recoveryAttemp
           throw waitError;
         }
       }
-      if (error?.name === "CoordinationUnavailableError") return work(signal);
+      if (error?.name === "CoordinationUnavailableError") throw error;
       if (error?.name === "AbortError" && lockController.signal.aborted) {
         if (waiter.joined) return resultPromise;
         throw abortError(signal);
