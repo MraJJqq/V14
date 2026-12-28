@@ -392,14 +392,15 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
    const merged=merge(tf,activeRows,rows);
    if(activeToken===selectionToken&&current.symbol===instrument.symbol&&current.contract===contract&&current.timeframe===tf){
     const previousRows=activeRows,previousLatest=previousRows.at(-1)?.t??0,latest=merged.at(-1)?.t??0;
-    const candleRolled=latest>previousLatest;
+    const candleRolled=latest>previousLatest,previousByTime=new Map(previousRows.map(row=>[row.t,row])),nowSeconds=(Date.now()+serverOffset)/1000;
+    const closedCorrection=rows.some(row=>{const old=previousByTime.get(row.t);return old&&row.t+TF[tf]<=nowSeconds&&["o","h","l","c","v","q"].some(field=>Number(old[field])!==Number(row[field]));});
     const previousEma=candleRolled?getHotEmaForRollover(key,previousRows,tf,Date.now()+serverOffset):null;
     activeKey=key;activeRows=merged;setHotSeries(key,merged);
-    if(candleRolled)emaBuildVersion.set(key,(emaBuildVersion.get(key)||0)+1);
+    if(candleRolled||closedCorrection)emaBuildVersion.set(key,(emaBuildVersion.get(key)||0)+1);
     // Paint the exchange update before local persistence or background repair.
     view.setCandles(merged,{lastCandleEnd:merged.length?align(merged.at(-1).t*1000,tf)/1000+TF[tf]:null,captureCurrentViewport:true});
-    if(candleRolled){
-     const now=Date.now()+serverOffset,computed=previousEma?incrementalEmaArrays(previousRows,merged,tf,now,previousEma):emaArrays(merged,tf,now);
+    if(candleRolled||closedCorrection){
+     const now=Date.now()+serverOffset,computed=candleRolled&&previousEma?incrementalEmaArrays(previousRows,merged,tf,now,previousEma):emaArrays(merged,tf,now);
      setHotEma(key,merged,computed.values,tf,now);
      view.setVegasEmaCandles(merged,computed.values);
      void writeEma(key,computed.signature,computed.values,computed.closed.length,computed.timestamps).catch(error=>emit("realtime-ema-cache-write-failed",{symbol:instrument.symbol,timeframe:tf,error:String(error)}));
