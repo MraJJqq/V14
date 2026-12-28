@@ -3,6 +3,17 @@ import assert from "node:assert/strict";
 import { requestGateJSON, gateRequestSchedulerState } from "../kline/gate-request-scheduler.js";
 import { withKlineSeriesLock } from "../kline/series-coordinator.js";
 
+ // Node has no browser IndexedDB lock provider; emulate the Web Locks API for same-runtime tests.
+ const testLockQueues=new Map();
+ Object.defineProperty(globalThis,"navigator",{configurable:true,value:{locks:{async request(name,options,callback){
+  const previous=testLockQueues.get(name)||Promise.resolve();
+  let release;const gate=new Promise(resolve=>{release=resolve;});
+  const tail=previous.catch(()=>{}).then(()=>gate);testLockQueues.set(name,tail);
+  await previous.catch(()=>{});
+  try{if(options?.signal?.aborted)throw Object.assign(new Error("aborted"),{name:"AbortError"});return await callback();}
+  finally{release();if(testLockQueues.get(name)===tail)testLockQueues.delete(name);}
+ }}}});
+
 const response=()=>({ok:true,status:200,headers:{get:()=>null},json:async()=>[{t:1,c:2}]});
 test("Gate scheduler coalesces identical in-flight requests in one runtime",async()=>{
  let calls=0;
