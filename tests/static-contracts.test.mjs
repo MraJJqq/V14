@@ -56,7 +56,7 @@ test("V14 Gate controller restores cross-tab request coordination and history pr
  assert.match(scheduler,/DEFAULT_CONCURRENCY = 3/);assert.match(scheduler,/withCrossTabRequestCache/);assert.match(locks,/vegas-v14-coordination-locks/);
  assert.match(proof,/"15m":900/);assert.match(proof,/"2H":7200/);assert.match(proof,/"30m":1800/);assert.match(proof,/"D":86400/);assert.match(proof,/"D":28800/);
 });
-test("V14 reconnect and page resume only resync the selected latest series",async()=>{
+test("V14 reconnect and page resume reconcile all subscribed series",async()=>{
  const runtime=await read("modules/v14-runtime.js");
  assert.match(runtime,/onResync:\(\)=>\{if\(controllerReady\)void \(controller\.resyncAllLatest\?\.\(\)\|\|controller\.resyncLatest\(\)\)\.catch\(error=>\{/);assert.match(runtime,/recoverSeries\(state\.symbol,state\.timeframe,"websocket-reconnect-resync"\)/);
  assert.match(runtime,/subscriptionManager\?\.start\(\);if\(maintenance\)void maintenance\.resume\(\);else void controller\.resyncLatest\(\);refreshDrawingLayout\(\)/);
@@ -81,10 +81,10 @@ test("V14 Gate history boundary proof requires two empty windows and two rounds 
  assert.equal(isValidHistoryBoundaryProof(invalid),false);
 });
 
-test("V14 WebSocket resync is latest-only and delegates detected gaps to persistent backfill",async()=>{
+test("V14 selected-series resync remains latest-only and delegates detected gaps to persistent backfill",async()=>{
  const controller=await read("kline/gate-kline-controller.js"),runtime=await read("modules/v14-runtime.js");
  const match=controller.match(/async function resyncLatest\(\)\{([\s\S]*?)\n \}/);
- assert.ok(match,"explicit latest-only resync function exists");
+ assert.ok(match,"explicit latest-only resync worker exists");
  assert.match(match[1],/fetchLatest/);
  assert.doesNotMatch(match[1],/repairSeries\(/);
  assert.match(match[1],/latest-resync-repair-needed/);
