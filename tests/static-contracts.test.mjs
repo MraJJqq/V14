@@ -58,7 +58,7 @@ test("V14 Gate controller restores cross-tab request coordination and history pr
 });
 test("V14 reconnect and page resume only resync the selected latest series",async()=>{
  const runtime=await read("modules/v14-runtime.js");
- assert.match(runtime,/onResync:\(\)=>\{if\(controllerReady\)void controller\.resyncLatest\(\)\.catch\(error=>\{/);assert.match(runtime,/recoverSeries\(state\.symbol,state\.timeframe,"websocket-reconnect-resync"\)/);
+ assert.match(runtime,/onResync:\(\)=>\{if\(controllerReady\)void \(controller\.resyncAllLatest\?\.\(\)\|\|controller\.resyncLatest\(\)\)\.catch\(error=>\{/);assert.match(runtime,/recoverSeries\(state\.symbol,state\.timeframe,"websocket-reconnect-resync"\)/);
  assert.match(runtime,/subscriptionManager\?\.start\(\);if\(maintenance\)void maintenance\.resume\(\);else void controller\.resyncLatest\(\);refreshDrawingLayout\(\)/);
 });
 
@@ -107,4 +107,14 @@ test("K-line integrity fixes require cross-tab coordination and recover each tas
  assert.match(backfill,/finishOwnedTask/);
  assert.match(lifecycle,/addEventListener\("offline"/);
  assert.match(lifecycle,/addEventListener\("online"/);
+});
+
+test("reconnect recovery reconciles latest candles across every instrument and timeframe",async()=>{
+ const controller=await read("kline/gate-kline-controller.js");
+ const runtime=await read("modules/v14-runtime.js");
+ const maintenance=await read("kline/v14-maintenance-coordinator.js");
+ assert.match(controller,/async function resyncAllLatest\(\)/);
+ assert.match(controller,/all-series-latest-resync-complete/);
+ assert.match(runtime,/resyncAllLatest\?\.\(\)\|\|controller\.resyncLatest\(\)/);
+ assert.match(maintenance,/resyncAllLatest\?\.\(\)\|\|controller\.resyncLatest\(\)/);
 });
