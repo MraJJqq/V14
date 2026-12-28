@@ -5,6 +5,7 @@
 export function createPageLifecycle({
   documentRef = globalThis.document,
   windowRef = globalThis.window,
+  navigatorRef = globalThis.navigator,
   onSuspend = () => {},
   onResume = () => {},
   onPageHideFinal = () => {}
@@ -12,11 +13,12 @@ export function createPageLifecycle({
   if (!documentRef || !windowRef) throw new TypeError("Document and window are required");
 
   let pageSuspended = false;
-  let suspended = Boolean(documentRef.hidden);
+  let networkOffline = navigatorRef?.onLine === false;
+  let suspended = Boolean(documentRef.hidden) || networkOffline;
   let destroyed = false;
 
   function isSuspended() {
-    return destroyed || Boolean(documentRef.hidden) || pageSuspended;
+    return destroyed || Boolean(documentRef.hidden) || pageSuspended || networkOffline;
   }
 
   function suspend() {
@@ -36,6 +38,10 @@ export function createPageLifecycle({
     else resume();
   }
 
+  function onOffline() { networkOffline = true; suspend(); }
+
+  function onOnline() { networkOffline = false; syncVisibility(); }
+
   function onPageHide(event) {
     pageSuspended = true;
     suspend();
@@ -50,6 +56,8 @@ export function createPageLifecycle({
   documentRef.addEventListener("visibilitychange", syncVisibility, { passive: true });
   windowRef.addEventListener("pagehide", onPageHide, { passive: true });
   windowRef.addEventListener("pageshow", onPageShow, { passive: true });
+  windowRef.addEventListener("offline", onOffline, { passive: true });
+  windowRef.addEventListener("online", onOnline, { passive: true });
 
   // The page may already be hidden before this lifecycle manager is mounted.
   // No visibilitychange event is guaranteed for that initial state, so apply
@@ -64,6 +72,8 @@ export function createPageLifecycle({
       documentRef.removeEventListener("visibilitychange", syncVisibility);
       windowRef.removeEventListener("pagehide", onPageHide);
       windowRef.removeEventListener("pageshow", onPageShow);
+      windowRef.removeEventListener("offline", onOffline);
+      windowRef.removeEventListener("online", onOnline);
     }
   });
 }
