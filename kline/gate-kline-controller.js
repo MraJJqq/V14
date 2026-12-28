@@ -449,7 +449,13 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   if(needsRepair)emit("latest-resync-repair-needed",{symbol:item.symbol,timeframe:tf,gaps:check.gaps.length,misaligned:check.misaligned,latest:check.latest,expected:check.expected,historyProof:proofValid});
   return {symbol:item.symbol,timeframe:tf,needsRepair,count:rows.length};
  }
- async function resyncLatest(){const item=instruments.find(x=>x.symbol===current.symbol),tf=current.timeframe;if(!item||!tf||destroyed)return null;const key=seriesKey(contractOf(item),tf);return withKlineSeriesLock(key,()=>resyncLatestUnlocked());}
+ async function resyncLatest(){
+  const item=instruments.find(x=>x.symbol===current.symbol),tf=current.timeframe;
+  if(!item||!tf||destroyed)return null;
+  const key=seriesKey(contractOf(item),tf);
+  // fetchLatest is performed inside the locked latest-only resync routine.
+  return withKlineSeriesLock(key,()=>resyncLatestUnlocked());
+ }
  function repairUniverse(options={skipActive:true,instruments}){
   if(universeRepairPromise){if(options.skipActive===false)universeRepairAgain=options;return universeRepairPromise;}
   const job=(async()=>{let next=options;do{for(const item of next.instruments||instruments){for(const tf of LABELS){if(destroyed||isHidden())return;if(next.skipActive!==false&&item.symbol===current.symbol&&tf===current.timeframe)continue;try{await repairSeries(item,tf);}catch(error){console.warn("[V13 Gate background repair]",item.symbol,tf,error);}await delay(120);}}next=universeRepairAgain;universeRepairAgain=null;}while(next&&!destroyed&&!isHidden());})().finally(()=>{if(universeRepairPromise===job)universeRepairPromise=null;});
