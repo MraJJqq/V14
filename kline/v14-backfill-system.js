@@ -27,6 +27,30 @@ export function createV14BackfillSystem({controller,instruments=[],isHidden=()=>
   return new Promise((resolve,reject)=>{const tx=d.transaction(STORE,"readwrite");tx.objectStore(STORE).put({...task,updatedAt:Date.now()});tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(tx.error||new Error("V14 backfill task write failed"));});
  }
  const ownerId=globalThis.crypto?.randomUUID?.()||("backfill-"+Date.now()+"-"+Math.random().toString(36).slice(2));
+ async function ensurePendingTask(task){
+  const d=await openDB();
+  return new Promise((resolve,reject)=>{
+   const tx=d.transaction(STORE,"readwrite"),store=tx.objectStore(STORE),request=store.get(task.id);
+   request.onsuccess=()=>{
+    const current=request.result,now=Date.now();
+    if(!current||current.status==="completed"||(current.status==="running"&&Number(current.leaseUntil||0)<=now))store.put({...task,status:"pending",ownerId:null,leaseUntil:0,updatedAt:now});
+   };
+   request.onerror=()=>{try{tx.abort()}catch(_){}};
+   tx.oncomplete=resolve;
+   tx.onerror=tx.onabort=()=>reject(tx.error||new Error("V14 backfill task ensure failed"));
+  });
+ }
+ async function finishOwnedTask(task){
+  const d=await openDB();
+  return new Promise((resolve,reject)=>{
+   const tx=d.transaction(STORE,"readwrite"),store=tx.objectStore(STORE),request=store.get(task.id);
+   let saved=false;
+   request.onsuccess=()=>{const current=request.result;if(current?.status==="running"&&current.ownerId===ownerId){store.put({...task,updatedAt:Date.now()});saved=true;}};
+   request.onerror=()=>{try{tx.abort()}catch(_){}};
+   tx.oncomplete=()=>resolve(saved);
+   tx.onerror=tx.onabort=()=>reject(tx.error||new Error("V14 backfill task completion failed"));
+  });
+ }
  async function claimTask(id,now){
   const d=await openDB();
   return new Promise((resolve,reject)=>{
@@ -60,7 +84,7 @@ export function createV14BackfillSystem({controller,instruments=[],isHidden=()=>
    const id=keyOf(instrument.gateContract||instrument.contract,timeframe),old=previous.get(id);
    const complete=await controller.isSeriesComplete(instrument,timeframe).catch(()=>false);
    if(complete){if(old?.status!=="completed")await writeTask({id,symbol:instrument.symbol,contract:instrument.gateContract||instrument.contract,timeframe,status:"completed",attempt:0,nextRetryAt:0,lastError:null});}
-   else if(!old||old.status==="completed"||(old.status==="running"&&Number(old.leaseUntil||0)<=Date.now()))await writeTask({id,symbol:instrument.symbol,contract:instrument.gateContract||instrument.contract,timeframe,status:"pending",attempt:0,nextRetryAt:0,lastError:null});
+   else await ensurePendingTask({id,symbol:instrument.symbol,contract:instrument.gateContract||instrument.contract,timeframe,attempt:0,nextRetryAt:0,lastError:null});
   }
  }
  function readLifecycleMarker(){try{return JSON.parse(localStorage.getItem(LIFECYCLE_KEY)||"null")}catch{return null}}
@@ -96,11 +120,11 @@ export function createV14BackfillSystem({controller,instruments=[],isHidden=()=>
      await controller.repairSeries(instrument,task.timeframe,{managed:true});
      const complete=await controller.isSeriesComplete(instrument,task.timeframe);
      if(!complete)throw new Error("series completion proof not persisted");
-     await writeTask({...claimed,status:"completed",ownerId:null,leaseUntil:0,attempt:0,nextRetryAt:0,lastError:null,completedAt:Date.now()});
+     await finishOwnedTask({...claimed,status:"completed",ownerId:null,leaseUntil:0,attempt:0,nextRetryAt:0,lastError:null,completedAt:Date.now()});
      emit({status:"backfill-series-completed",symbol:task.symbol,timeframe:task.timeframe});
     }catch(error){
      const attempt=(Number(task.attempt)||0)+1,nextRetryAt=Date.now()+waitMs(attempt);
-     await writeTask({...claimed,status:"pending",ownerId:null,leaseUntil:0,attempt,nextRetryAt,lastError:String(error?.message||error)});
+     await finishOwnedTask({...claimed,status:"pending",ownerId:null,leaseUntil:0,attempt,nextRetryAt,lastError:String(error?.message||error)});
      emit({status:"backfill-series-retry",symbol:task.symbol,timeframe:task.timeframe,attempt,nextRetryAt,error:String(error?.message||error)});
     }finally{clearInterval(leaseTimer);}
    }
