@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import {
- normalizeGateCandle, aggregateGateTwoHourCandles, findGateCandleGaps, expectedGateCandleStart, buildGateEmaArrays, dedupeGateCandleBuckets
+ normalizeGateCandle, aggregateGateTwoHourCandles, aggregateGateDailyCandles, findGateCandleGaps, expectedGateCandleStart, buildGateEmaArrays, dedupeGateCandleBuckets
 } from "../kline/gate-kline-controller.js";
 
 test("2H aggregation uses UTC+8 even-hour boundaries and exact OHLCV sums",()=>{const start=Date.UTC(2026,11,23,0,0,0)/1000,first={t:start,o:100,h:115,l:95,c:110,v:4,q:400},second={t:start+3600,o:110,h:130,l:90,c:120,v:5,q:500};assert.deepEqual(aggregateGateTwoHourCandles([first,second],(start+5400)*1000),[{t:start,o:100,h:130,l:90,c:120,v:9,q:900}]);assert.equal(aggregateGateTwoHourCandles([first,second],(start+5400)*1000)[0].t%7200,0);});
@@ -74,4 +74,24 @@ test("Gate daily candle buckets remain aligned to UTC+8 midnight",()=>{
 test("Gate REST daily history explicitly requests UTC+8",async()=>{
  const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
  assert.match(source,/timezone:tf==="D"\?"utc8":undefined/);
+});
+
+test("UTC+8 daily candles aggregate contiguous 1H rows into exact OHLCV",()=>{
+ const start=Date.UTC(2026,11,25,16,0,0)/1000;
+ const rows=Array.from({length:6},(_,i)=>({t:start+i*3600,o:100+i,h:105+i,l:95+i,c:102+i,v:i+1,q:(i+1)*100}));
+ const daily=aggregateGateDailyCandles(rows,(start+5*3600+1800)*1000);
+ assert.deepEqual(daily,[{t:start,o:100,h:110,l:95,c:107,v:21,q:2100}]);
+});
+test("UTC+8 daily aggregation refuses incomplete hourly input",()=>{
+ const start=Date.UTC(2026,11,25,16,0,0)/1000;
+ const rows=Array.from({length:6},(_,i)=>({t:start+i*3600+(i===3?3600:0),o:100,h:105,l:95,c:102,v:1,q:10}));
+ assert.equal(aggregateGateDailyCandles(rows,(start+5*3600+1800)*1000).length,0);
+});
+test("UTC+8 daily aggregation emits a completed previous day and the current partial day",()=>{
+ const start=Date.UTC(2026,11,24,16,0,0)/1000;
+ const rows=Array.from({length:25},(_,i)=>({t:start+i*3600,o:100+i,h:105+i,l:95+i,c:102+i,v:1,q:10}));
+ const daily=aggregateGateDailyCandles(rows,(start+24*3600+1800)*1000);
+ assert.deepEqual(daily.map(row=>row.t),[start,start+86400]);
+ assert.equal(daily[0].v,24);
+ assert.equal(daily[1].v,1);
 });
