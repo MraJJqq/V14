@@ -36,8 +36,8 @@ test("internal gap detector identifies missing native candles",()=>{
  const rows=[{t:100000,o:1,h:1,l:1,c:1,v:0,q:0},{t:100000+3*3600,o:1,h:1,l:1,c:1,v:0,q:0}];
  assert.deepEqual(findGateCandleGaps(rows,"1H"),[{from:103600,to:107200,count:2}]);
 });
-test("Gate WebSocket plan subscribes all eleven instruments across six native feeds",()=>{
+test("Gate WebSocket subscribes five native feeds; D is derived from 1H",()=>{
  const plan=buildGateSubscriptionPlan(INSTRUMENTS.map(x=>({...x,gateContract:GATE_CONTRACTS[x.symbol]})));
- assert.equal(plan.length,66);
- assert.deepEqual([...new Set(plan.map(x=>x.timeframe))],["15m","30m","1H","4H","8H","D"]);
+ assert.equal(plan.length,55);
+ assert.deepEqual([...new Set(plan.map(x=>x.timeframe))],["15m","30m","1H","4H","8H"]);
 });
