@@ -31,6 +31,18 @@ export function aggregateGateTwoHourCandles(input,now=Date.now()){
  for(const [start,group] of [...groups].sort((a,b)=>a[0]-b[0])){const first=group.first,second=group.second;if(first&&second)out.push({t:start,o:first.o,h:Math.max(first.h,second.h),l:Math.min(first.l,second.l),c:second.c,v:first.v+second.v,q:first.q+second.q});else if(first&&nowSeconds>=start&&nowSeconds<start+7200)out.push({...first,t:start});}
  return out;
 }
+export function aggregateGateDailyCandles(input,now=Date.now()){
+ const source=merge("1H",(Array.isArray(input)?input:[]).map(normalize).filter(Boolean)),nowSeconds=Math.floor(Number(now)/1000),dayStart=Math.floor((nowSeconds+8*3600)/86400)*86400-8*3600,out=[];
+ for(const start of [dayStart-86400,dayStart]){
+  const isCurrent=start===dayStart,lastExpected=isCurrent?Math.floor(nowSeconds/3600)*3600:start+23*3600;
+  const count=Math.floor((lastExpected-start)/3600)+1,rows=source.filter(row=>row.t>=start&&row.t<=lastExpected);
+  if(count<1||rows.length!==count||rows[0]?.t!==start||rows.at(-1)?.t!==lastExpected)continue;
+  let contiguous=true;for(let i=1;i<rows.length;i++)if(rows[i].t-rows[i-1].t!==3600){contiguous=false;break;}
+  if(!contiguous)continue;
+  out.push({t:start,o:rows[0].o,h:Math.max(...rows.map(row=>row.h)),l:Math.min(...rows.map(row=>row.l)),c:rows.at(-1).c,v:rows.reduce((sum,row)=>sum+row.v,0),q:rows.reduce((sum,row)=>sum+row.q,0)});
+ }
+ return out;
+}
 function merge(tf,...sets){
  const step=TF[tf],offset=utc8BoundaryOffsetSeconds(tf),map=new Map();
  for(const rows of sets)for(const row of rows||[])if(row&&Number.isFinite(Number(row.t))){
@@ -382,9 +394,11 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   if(last===undefined){const cached=await readSeries(key);last=cached.at(-1)?.t??0;lastBySeries.set(key,last);}
   rows=rows.filter(row=>!last||row.t>=last);if(!rows.length)return;let gap=false;for(const row of rows){if(last&&row.t>last+TF[tf])gap=true;if(row.t>last)last=row.t;}
   if(tf==="1H"){
-   const sourceRows=merge("1H",await readSeries(seriesKey(contract,"1H")),rows).slice(-8);
+   const sourceRows=merge("1H",await readSeries(seriesKey(contract,"1H")),rows).slice(-48);
    const derived=aggregateGateTwoHourCandles(sourceRows,Date.now()+serverOffset);
    if(derived.length)void ingestRealtime(contract,"2H",derived,{...streamMeta,derivedFrom:"1H"}).catch(error=>emit("two-hour-aggregation-failed",{symbol:instrument.symbol,timeframe:"2H",error:String(error)}));
+   const daily=aggregateGateDailyCandles(sourceRows,Date.now()+serverOffset);
+   if(daily.length)void ingestRealtime(contract,"D",daily,{...streamMeta,derivedFrom:"1H"}).catch(error=>emit("daily-aggregation-failed",{symbol:instrument.symbol,timeframe:"D",error:String(error)}));
   }
   const sourceTime=Number(streamMeta.pushTime)||Date.now()+serverOffset;
   lastBySeries.set(key,last);
