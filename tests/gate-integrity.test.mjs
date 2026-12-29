@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
  normalizeGateCandle, findGateCandleGaps, expectedGateCandleStart,
- alignGateCandleBoundary, countMisalignedGateCandles, checkGateSeriesIntegrity
+ alignGateCandleBoundary, utc8BoundaryOffsetSeconds, countMisalignedGateCandles, checkGateSeriesIntegrity
 } from "../kline/gate-kline-controller.js";
 import { buildGateSubscriptionPlan } from "../kline/gate-websocket-subscriptions.js";
 await import("../modules/shared/instrument-catalog.js");
@@ -22,11 +22,12 @@ test("Gate history candle arrays use the documented timestamp-volume-close-high-
  const row=normalizeGateCandle(["1797638400","12","105","110","90","100"]);
  assert.deepEqual([row.t,row.o,row.h,row.l,row.c,row.v],[1797638400,100,110,90,105,12]);
 });
-test("all six selectable Gate intervals align to UTC boundaries",()=>{
+test("all Gate intervals use the same UTC+8 boundary-offset rule",()=>{
  const now=Date.UTC(2026,11,19,12,34,56);
  for(const tf of ["15m","30m","1H","2H","4H","8H","D"]){
   const step={ "15m":900,"30m":1800,"1H":3600,"2H":7200,"4H":14400,"8H":28800,"D":86400 }[tf];
-  const offset=tf==="D"?8*3600:0;
+  const offset=utc8BoundaryOffsetSeconds(tf);
+  assert.equal(offset,(8*3600)%step);
   assert.equal((alignGateCandleBoundary(now,tf)/1000+offset)%step,0);
   assert.equal((expectedGateCandleStart(tf,now)+offset)%step,0);
  }
