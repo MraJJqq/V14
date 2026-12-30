@@ -55,6 +55,16 @@ test("daily candles are rebuilt from contiguous 1H data on UTC+8 day boundaries"
  assert.deepEqual([daily[0].t,daily[0].o,daily[0].h,daily[0].l,daily[0].c,daily[0].v,daily[0].q],[start,100,120,95,118,9,1002]);
  assert.deepEqual(aggregateGateDailyCandles([hourly[0],hourly[2]],Date.UTC(2026,11,29,18,30)),[]);
 });
+test("daily candle keeps the latest completed 1H close at the hour boundary",()=>{
+ const start=Date.UTC(2026,11,29,16)/1000;
+ const hourly=[
+  {t:start,o:100,h:110,l:95,c:105,v:2,q:200},
+  {t:start+3600,o:105,h:115,l:100,c:112,v:3,q:330}
+ ];
+ const daily=aggregateGateDailyCandles(hourly,(start+7200)*1000);
+ assert.equal(daily.length,1);
+ assert.deepEqual([daily[0].t,daily[0].o,daily[0].h,daily[0].l,daily[0].c,daily[0].v,daily[0].q],[start,100,115,95,112,5,530]);
+});
 test("daily aggregation rolls over cleanly at UTC+8 midnight",()=>{
  const previousStart=Date.UTC(2026,11,28,16)/1000;
  const currentStart=previousStart+86400;
