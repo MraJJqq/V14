@@ -324,13 +324,6 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
    const closed=closedRows(rows,tf,Date.now()+serverOffset);
    await writeMeta(key,{complete,historyBoundaryReached:complete,historyBoundaryProof:complete?historyBoundaryProof:null,historyBoundaryStatus:complete?historyBoundaryStatus:"not-yet-confirmed",historyBoundaryCandidate:boundaryCandidate,candleCount:rows.length,oldestTimestamp:rows[0]?.t??null,newestTimestamp:rows.at(-1)?.t??null,historyBarsAvailable:rows.length,closedCount:closed.length,emaReady:closed.length>=676,checkedAt:Date.now(),gapCount:result.gaps.length,misalignedCount:result.misaligned,latest:result.latest,expected:result.expected,lag:result.lag,pages:pageCount,integrityPending:false});
    if(!complete)throw new Error("完整性未通过：gap="+result.gaps.length+" misaligned="+result.misaligned+" lag="+result.lag+" pages="+pageCount+" historyBoundary="+historyBoundaryReached+(boundaryPending?"（历史边界等待第二轮确认）":""));
-   if(tf==="1H"){
-    const sourceKey=seriesKey(contractOf(instrument),"1H");
-    const sourceRows=merge("1H",await readSeries(sourceKey)).slice(-48);
-    if(typeof derivedOneHourCache!=="undefined")derivedOneHourCache.set(contractOf(instrument),sourceRows);
-    const daily=aggregateGateDailyCandles(sourceRows,Date.now()+serverOffset);
-    if(daily.length)await ingestRealtime(contractOf(instrument),"D",daily,{derivedFrom:"1H-rest-repair",pushTime:Date.now()+serverOffset});
-   }
    const retryTimer=retryTimers.get(key);if(retryTimer){clearTimeout(retryTimer);retryTimers.delete(key);}retryAttempts.delete(key);
    if(current.symbol===instrument.symbol&&current.contract===contractOf(instrument)&&current.timeframe===tf){await applyView(rows,await readMeta(key),true,requestSelectionToken,instrument.symbol,contractOf(instrument),tf);emit("series-complete",{symbol:instrument.symbol,timeframe:tf,count:rows.length,historyBoundaryReached});}
    return rows;
