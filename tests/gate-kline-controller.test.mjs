@@ -90,7 +90,7 @@ test("live daily candle is built from a complete UTC+8 hourly prefix",()=>{
   {t:start+3600,o:103,h:108,l:101,c:106,v:3,q:321},
   {t:start+7200,o:106,h:110,l:104,c:109,v:4,q:436}
  ];
- assert.deepEqual(aggregateGateDailyCandleFromHourly(hourly,start*1000,(start+9000)*1000),
+ assert.deepEqual(aggregateGateDailyCandleFromHourly(hourly,start,(start+9000)*1000),
   {t:start,o:100,h:110,l:99,c:109,v:9,q:957});
  assert.equal(aggregateGateDailyCandleFromHourly([hourly[0],hourly[2]],start,(start+9000)*1000),null);
 });
