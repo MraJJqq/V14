@@ -50,10 +50,10 @@ test("daily candles are rebuilt from contiguous 1H data on UTC+8 day boundaries"
   {t:start+3600,o:105,h:115,l:100,c:112,v:3,q:330},
   {t:start+7200,o:112,h:120,l:108,c:118,v:4,q:472}
  ];
- const daily=aggregateGateDailyCandles(hourly,Date.UTC(2026,11,30,2,30));
+ const daily=aggregateGateDailyCandles(hourly,Date.UTC(2026,11,29,18,30));
  assert.equal(daily.length,1);
  assert.deepEqual([daily[0].t,daily[0].o,daily[0].h,daily[0].l,daily[0].c,daily[0].v,daily[0].q],[start,100,120,95,118,9,1002]);
- assert.deepEqual(aggregateGateDailyCandles([hourly[0],hourly[2]],Date.UTC(2026,11,30,2,30)),[]);
+ assert.deepEqual(aggregateGateDailyCandles([hourly[0],hourly[2]],Date.UTC(2026,11,29,18,30)),[]);
 });
 test("internal gap detector identifies missing native candles",()=>{
  const rows=[{t:100000,o:1,h:1,l:1,c:1,v:0,q:0},{t:100000+3*3600,o:1,h:1,l:1,c:1,v:0,q:0}];
