@@ -9,11 +9,14 @@ const TF=Object.freeze({"15m":900,"30m":1800,"1H":3600,"2H":7200,"4H":14400,"8H"
 const LABELS=Object.freeze(Object.keys(TF));
 const PAGE=2000,MAX_PAGES=1000,EMA_BUILD_VERSION=4;
 const sourceSeconds=tf=>tf==="2H"?TF["1H"]:TF[tf];
+const TIME_BUCKETS=Object.freeze(Object.fromEntries(Object.entries(TF).map(([timeframe,seconds])=>[timeframe,Object.freeze({seconds,offsetSeconds:timeframe==="D"?8*3600:0})])));
+function bucketStartSeconds(timestampSeconds,tf){const bucket=TIME_BUCKETS[tf],timestamp=Number(timestampSeconds);if(!bucket||!Number.isFinite(timestamp))return NaN;return Math.floor((timestamp+bucket.offsetSeconds)/bucket.seconds)*bucket.seconds-bucket.offsetSeconds;}
+function bucketEndSeconds(timestampSeconds,tf){const start=bucketStartSeconds(timestampSeconds,tf);return Number.isFinite(start)?start+TIME_BUCKETS[tf].seconds:NaN;}
 const historyWindow=tf=>(PAGE-1)*sourceSeconds(tf)*1000;
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const seriesKey=(contract,tf)=>"gate-usdt:"+contract+":"+tf;
 const contractOf=instrument=>String(instrument?.gateContract||instrument?.contract||"");
-function align(ms,tf){const step=TF[tf]*1000,offset=tf==="D"?8*3600000:0;return Math.floor((ms+offset)/step)*step-offset;}
+function align(ms,tf){return bucketStartSeconds(Number(ms)/1000,tf)*1000;}
 function normalize(raw){
  let t,o,h,l,c,v,q=0;
  if(Array.isArray(raw)){[t,v,c,h,l,o]=raw;}
@@ -25,23 +28,23 @@ function normalize(raw){
 }
 export function aggregateGateTwoHourCandles(input,now=Date.now()){
  const source=merge("1H",(Array.isArray(input)?input:[]).map(normalize).filter(Boolean)),groups=new Map(),nowSeconds=Number(now)/1000;
- for(const row of source){const start=Math.floor(row.t/7200)*7200;let group=groups.get(start);if(!group){group={first:null,second:null};groups.set(start,group);}if(row.t===start)group.first=row;else if(row.t===start+3600)group.second=row;}
+ for(const row of source){const start=bucketStartSeconds(row.t,"2H");let group=groups.get(start);if(!group){group={first:null,second:null};groups.set(start,group);}if(row.t===start)group.first=row;else if(row.t===start+TF["1H"])group.second=row;}
  const out=[];
  for(const [start,group] of [...groups].sort((a,b)=>a[0]-b[0])){const first=group.first,second=group.second;if(first&&second)out.push({t:start,o:first.o,h:Math.max(first.h,second.h),l:Math.min(first.l,second.l),c:second.c,v:first.v+second.v,q:first.q+second.q});else if(first&&nowSeconds>=start&&nowSeconds<start+7200)out.push({...first,t:start});}
  return out;
 }
 function merge(tf,...sets){
- const step=TF[tf],offset=tf==="D"?8*3600:0,map=new Map();
+ const map=new Map();
  for(const rows of sets)for(const row of rows||[])if(row&&Number.isFinite(Number(row.t))){
-  const sourceT=Number(row.t),bucket=Math.floor((sourceT+offset)/step)*step-offset,previous=map.get(bucket);
+  const sourceT=Number(row.t),bucket=bucketStartSeconds(sourceT,tf),previous=map.get(bucket);
   if(!previous||Number(row.sourceTime||0)>Number(previous.row.sourceTime||0)||(Number(row.sourceTime||0)===Number(previous.row.sourceTime||0)&&sourceT>=previous.sourceT))map.set(bucket,{row:{...row,t:bucket},sourceT});
  }
  return [...map.values()].map(item=>item.row).sort((a,b)=>a.t-b.t);
 }
-function gaps(rows,tf){const step=TF[tf],out=[];for(let i=1;i<rows.length;i++){const count=Math.round((rows[i].t-rows[i-1].t)/step)-1;if(count>0)out.push({from:rows[i-1].t+step,to:rows[i].t-step,count});}return out;}
-function aligned(rows,tf){const offset=tf==="D"?8*3600:0;return rows.filter(row=>(row.t+offset)%TF[tf]!==0).length;}
-function expected(tf,now){const step=TF[tf],offset=tf==="D"?8*3600:0;return Math.floor((Math.floor(now/1000)+offset)/step)*step-offset-step;}
-function closedRows(rows,tf,now){return rows.filter(row=>row.t+TF[tf]<=now/1000);}
+function gaps(rows,tf){const step=TF[tf],out=[];for(let i=1;i<rows.length;i++){const from=bucketEndSeconds(rows[i-1].t,tf),next=bucketStartSeconds(rows[i].t,tf),count=Math.round((next-from)/step);if(count>0)out.push({from,to:next-step,count});}return out;}
+function aligned(rows,tf){return rows.filter(row=>row.t!==bucketStartSeconds(row.t,tf)).length;}
+function expected(tf,now){return bucketStartSeconds(Math.floor(now/1000),tf)-TF[tf];}
+function closedRows(rows,tf,now){return rows.filter(row=>bucketEndSeconds(row.t,tf)<=now/1000);}
 function emaArrays(rows,tf,now){
  const closed=closedRows(rows,tf,now),calculated=calculateVegasEma(closed),closedByTime=new Map(closed.map((row,index)=>[row.t,index])),out={};
  for(const def of EMA_DEFS){
@@ -223,7 +226,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   const now=Date.now()+serverOffset,check=integrity(rows,tf,now),revision=(emaBuildVersion.get(key)||0)+1;
   emaBuildVersion.set(key,revision);
   // K-line cache is the first display source; EMA verification/rebuild never blocks it.
-  view.setCandles(rows,{lastCandleEnd:rows.length?align(rows.at(-1).t*1000,tf)/1000+TF[tf]:null,captureCurrentViewport:previousActiveKey===key});
+  view.setCandles(rows,{lastCandleEnd:rows.length?bucketEndSeconds(rows.at(-1).t,tf):null,captureCurrentViewport:previousActiveKey===key});
   if(previousActiveKey!==key)view.setVegasEmaCandles([],{},false);
   else view.setVegasEmaCandles(rows,null,true);
   view.setHistoryStatus(symbol,check.closedCount,Boolean(verified&&meta?.historyBoundaryReached),verified&&meta?.historyBoundaryReached?(check.closedCount>=676?"ready":"exchange-history-exhausted"):"incomplete",null,tf);
@@ -278,7 +281,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
      const older=page.filter(row=>row.t<cursor);
      if(!older.length){throw new Error("Gate 历史分页游标没有向前推进");}
      rows=merge(tf,rows,older);cursor=older[0].t;
-     if(page.length<PAGE&&page[0].t*1000>start+TF[tf]*1000){
+     if(page.length<PAGE&&page[0].t*1000>bucketEndSeconds(start/1000,tf)*1000){
       const probe=await probeHistoryBoundary(contractOf(instrument),tf,key,cursor,meta);
       if(probe.rows?.length){rows=merge(tf,rows,probe.rows);cursor=rows[0].t;boundaryCandidate=null;meta={...meta,historyBoundaryCandidate:null};continue;}
       if(probe.proof){historyBoundaryReached=true;historyBoundaryProof=probe.proof;historyBoundaryStatus=probe.status;boundaryCandidate=null;break;}
@@ -291,7 +294,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
    }
    const missing=gaps(rows,tf);
    for(const gap of missing){
-    let end=(gap.to+TF[tf])*1000,lower=gap.from*1000-TF[tf]*1000,attempt=0;
+    let end=bucketEndSeconds(gap.to,tf)*1000,lower=(bucketStartSeconds(gap.from,tf)-TF[tf])*1000,attempt=0;
     while(end>lower&&attempt++<MAX_PAGES&&!isHidden()&&!destroyed){
      const page=await retry(()=>fetchHistory(contractOf(instrument),tf,Math.max(lower,end-historyWindow(tf)),end));
      if(!page.length)break;
@@ -379,7 +382,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   diagnostics.wsCandles+=rows.length;
   let last=lastBySeries.get(key);
   if(last===undefined){const cached=await readSeries(key);last=cached.at(-1)?.t??0;lastBySeries.set(key,last);}
-  rows=rows.filter(row=>!last||row.t>=last);if(!rows.length)return;let gap=false;for(const row of rows){if(last&&row.t>last+TF[tf])gap=true;if(row.t>last)last=row.t;}
+  rows=rows.filter(row=>!last||row.t>=last);if(!rows.length)return;let gap=false;for(const row of rows){if(last&&row.t>bucketEndSeconds(last,tf))gap=true;if(row.t>last)last=row.t;}
   if(tf==="1H"){
    const sourceRows=merge("1H",await readSeries(seriesKey(contract,"1H")),rows).slice(-8);
    const derived=aggregateGateTwoHourCandles(sourceRows,Date.now()+serverOffset);
@@ -397,7 +400,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
     activeKey=key;activeRows=merged;setHotSeries(key,merged);
     if(candleRolled)emaBuildVersion.set(key,(emaBuildVersion.get(key)||0)+1);
     // Paint the exchange update before local persistence or background repair.
-    view.setCandles(merged,{lastCandleEnd:merged.length?align(merged.at(-1).t*1000,tf)/1000+TF[tf]:null,captureCurrentViewport:true});
+    view.setCandles(merged,{lastCandleEnd:merged.length?bucketEndSeconds(merged.at(-1).t,tf):null,captureCurrentViewport:true});
     if(candleRolled){
      const now=Date.now()+serverOffset,computed=previousEma?incrementalEmaArrays(previousRows,merged,tf,now,previousEma):emaArrays(merged,tf,now);
      setHotEma(key,merged,computed.values,tf,now);
@@ -463,4 +466,4 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
  function destroy(){destroyed=true;selectionToken++;for(const timer of retryTimers.values())clearTimeout(timer);retryTimers.clear();for(const job of repairing.values())void job.catch(()=>{});hotCacheChannel?.close();hotSeriesCache.clear();hotMetaCache.clear();hotEmaCache.clear();}
  return Object.freeze({initialize,select,loadOlderHistory,ingestRealtime,resyncLatest,repairUniverse,repairSeries,isSeriesComplete,exportDiagnostics,destroy,get state(){return Object.freeze({...current,serverOffset,rows:activeRows.length,verified:activeVerified});},get serverOffset(){return serverOffset;},get maintenanceState(){const running=repairing.size>0||ingestQueues.size>0||Boolean(universeRepairPromise);return Object.freeze({known:true,backfillRunning:!initialized||running,backfillRetryPending:retryTimers.size>0,maintenanceRunning:running,maintenancePending:false,maintenanceSuspended:isHidden(),destroyed});}});
 }
-export { LABELS as GATE_TIMEFRAMES, WS_INTERVALS as GATE_WS_INTERVALS, TF as GATE_TIMEFRAME_SECONDS, seriesKey as gateSeriesKey, normalize as normalizeGateCandle, gaps as findGateCandleGaps, aligned as countMisalignedGateCandles, expected as expectedGateCandleStart, align as alignGateCandleBoundary, integrity as checkGateSeriesIntegrity, closedRows as getClosedGateCandles, emaArrays as buildGateEmaArrays, merge as dedupeGateCandleBuckets };
+export { LABELS as GATE_TIMEFRAMES, WS_INTERVALS as GATE_WS_INTERVALS, TF as GATE_TIMEFRAME_SECONDS, seriesKey as gateSeriesKey, normalize as normalizeGateCandle, gaps as findGateCandleGaps, aligned as countMisalignedGateCandles, expected as expectedGateCandleStart, align as alignGateCandleBoundary, integrity as checkGateSeriesIntegrity, closedRows as getClosedGateCandles, emaArrays as buildGateEmaArrays, merge as dedupeGateCandleBuckets, bucketStartSeconds as gateBucketStartSeconds, bucketEndSeconds as gateBucketEndSeconds };
