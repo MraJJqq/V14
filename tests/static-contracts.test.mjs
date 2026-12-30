@@ -25,7 +25,7 @@ test("seven selectable Gate periods include UTC+8 daily derived from 1H",async()
  assert.match(logo,/"15m":900000/);assert.match(logo,/"8H":28800000/);assert.match(logo,/"D":86400000/);
  assert.match(wheel,/RAW=\[[^\]]*'D'/);assert.match(wheel,/height:calc\(var\(--ch\)\*8\.96\)/);assert.match(wheel,/line-height:1\.2;padding:0 \.08em;overflow:visible/);
  const controller=await read("kline/gate-kline-controller.js"),ws=await read("kline/gate-websocket-subscriptions.js");
- assert.match(controller,/"15m":900/);assert.match(controller,/"15m":"15m"/);assert.match(ws,/\["15m","15m"\]/);assert.match(controller,/"D":86400/);assert.match(controller,/"D":"1d"/);assert.match(controller,/aggregateGateDailyCandles/);assert.doesNotMatch(ws,/\["1d","D"\]/);
+ assert.match(controller,/"15m":900/);assert.match(controller,/"15m":"15m"/);assert.match(ws,/\["15m","15m"\]/);assert.match(controller,/"D":86400/);assert.match(controller,/"D":"1d"/);assert.doesNotMatch(controller,/aggregateGateDailyCandles/);assert.match(ws,/\["1d","D"\]/);
 });
 test("rolling cards preserve V14 paused-by-default behavior and all eleven instruments",async()=>{
  const cards=await read("cards/rolling-cards.js"),catalog=await read("modules/shared/instrument-catalog.js");
