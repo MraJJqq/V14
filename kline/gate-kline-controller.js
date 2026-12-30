@@ -4,7 +4,8 @@ import { withKlineSeriesLock } from "./series-coordinator.js";
 import { isValidHistoryBoundaryProof } from "./history-boundary-proof.js";
 
 const API="https://api.gateio.ws";
-const WS_INTERVALS=Object.freeze({"15m":"15m","30m":"30m","1H":"1h","4H":"4h","8H":"8h","D":"1d"});
+const REST_INTERVALS=Object.freeze({"15m":"15m","30m":"30m","1H":"1h","4H":"4h","8H":"8h","D":"1d"});
+const WS_INTERVALS=Object.freeze({"15m":"15m","30m":"30m","1H":"1h","4H":"4h","8H":"8h"});
 const TF=Object.freeze({"15m":900,"30m":1800,"1H":3600,"2H":7200,"4H":14400,"8H":28800,"D":86400});
 const LABELS=Object.freeze(Object.keys(TF));
 const PAGE=2000,MAX_PAGES=1000,EMA_BUILD_VERSION=4;
@@ -32,6 +33,16 @@ export function aggregateGateTwoHourCandles(input,now=Date.now()){
  const out=[];
  for(const [start,group] of [...groups].sort((a,b)=>a[0]-b[0])){const first=group.first,second=group.second;if(first&&second)out.push({t:start,o:first.o,h:Math.max(first.h,second.h),l:Math.min(first.l,second.l),c:second.c,v:first.v+second.v,q:first.q+second.q});else if(first&&nowSeconds>=start&&nowSeconds<start+7200)out.push({...first,t:start});}
  return out;
+}
+export function aggregateGateDailyCandles(input,now=Date.now()){
+ const nowSeconds=Number(now)/1000,start=bucketStartSeconds(nowSeconds,"D");
+ const source=merge("1H",(Array.isArray(input)?input:[]).map(normalize).filter(Boolean));
+ const rows=source.filter(row=>row.t>=start&&row.t<start+TF.D&&row.t<=nowSeconds);
+ if(!rows.length||rows[0].t!==start)return [];
+ for(let i=1;i<rows.length;i++)if(rows[i].t!==rows[i-1].t+TF["1H"])return [];
+ const last=rows.at(-1);
+ if(nowSeconds>=last.t+TF["1H"])return [];
+ return [{t:start,o:rows[0].o,h:Math.max(...rows.map(row=>row.h)),l:Math.min(...rows.map(row=>row.l)),c:last.c,v:rows.reduce((sum,row)=>sum+row.v,0),q:rows.reduce((sum,row)=>sum+row.q,0)}];
 }
 function merge(tf,...sets){
  const map=new Map();
@@ -105,7 +116,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
  async function request(path,params={},signal,priority="history"){
   diagnostics.restRequests++;
   const url=new URL(API+path);for(const [key,value] of Object.entries(params))if(value!==undefined&&value!==null)url.searchParams.set(key,String(value));
-  const tf=Object.keys(WS_INTERVALS).find(label=>WS_INTERVALS[label]===params.interval);
+  const tf=Object.keys(REST_INTERVALS).find(label=>REST_INTERVALS[label]===params.interval);
   const key=params.contract&&tf?seriesKey(params.contract,tf):null;
   const result=await requestGateJSON(url.toString(),{signal,priority,seriesKey:key,shouldContinue:()=>!destroyed&&!isHidden()});
   if(!Array.isArray(result.rows))throw new Error("Gate API payload invalid");
@@ -234,13 +245,13 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   return true;
  }
  async function fetchLatest(contract,tf){
-  const sourceTf=tf==="2H"?"1H":tf,rows=(await request("/api/v4/futures/usdt/candlesticks",{contract,interval:WS_INTERVALS[sourceTf],limit:PAGE,timezone:tf==="D"?"utc8":undefined},undefined,"latest")).map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);
+  const sourceTf=tf==="2H"?"1H":tf,rows=(await request("/api/v4/futures/usdt/candlesticks",{contract,interval:REST_INTERVALS[sourceTf],limit:PAGE,timezone:tf==="D"?"utc8":undefined},undefined,"latest")).map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);
   return tf==="2H"?aggregateGateTwoHourCandles(rows,Date.now()+serverOffset):rows;
  }
  async function fetchHistory(contract,tf,start,end){
   const sourceTf=tf==="2H"?"1H":tf,from=Math.floor(align(start,sourceTf)/1000),to=Math.floor(align(end,sourceTf)/1000);
   if(to<=from)return [];
-  const rows=(await request("/api/v4/futures/usdt/candlesticks",{contract,interval:WS_INTERVALS[sourceTf],from,to,timezone:tf==="D"?"utc8":undefined})).map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);
+  const rows=(await request("/api/v4/futures/usdt/candlesticks",{contract,interval:REST_INTERVALS[sourceTf],from,to,timezone:tf==="D"?"utc8":undefined})).map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);
   return tf==="2H"?aggregateGateTwoHourCandles(rows,Date.now()+serverOffset):rows;
  }
  async function probeHistoryBoundary(contract,tf,key,oldest,meta){
@@ -305,6 +316,10 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
    }
    await writeRows(key,rows,"rest-repair",requestStartedAt);
    rows=await readSeries(key);lastBySeries.set(key,rows.at(-1)?.t??0);
+   if(tf==="1H"){
+    const daily=aggregateGateDailyCandles(rows,Date.now()+serverOffset);
+    if(daily.length)await ingestRealtime(contractOf(instrument),"D",daily,{derivedFrom:"1H",pushTime:Date.now()+serverOffset});
+   }
    const result=integrity(rows,tf,Date.now()+serverOffset);
    const complete=result.ok&&historyBoundaryReached&&isValidHistoryBoundaryProof(historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:rows[0]?.t??null,status:historyBoundaryStatus});
    const closed=closedRows(rows,tf,Date.now()+serverOffset);
@@ -384,9 +399,11 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   if(last===undefined){const cached=await readSeries(key);last=cached.at(-1)?.t??0;lastBySeries.set(key,last);}
   rows=rows.filter(row=>!last||row.t>=last);if(!rows.length)return;let gap=false;for(const row of rows){if(last&&row.t>bucketEndSeconds(last,tf))gap=true;if(row.t>last)last=row.t;}
   if(tf==="1H"){
-   const sourceRows=merge("1H",await readSeries(seriesKey(contract,"1H")),rows).slice(-8);
+   const sourceRows=merge("1H",await readSeries(seriesKey(contract,"1H")),rows).slice(-48);
    const derived=aggregateGateTwoHourCandles(sourceRows,Date.now()+serverOffset);
    if(derived.length)void ingestRealtime(contract,"2H",derived,{...streamMeta,derivedFrom:"1H"}).catch(error=>emit("two-hour-aggregation-failed",{symbol:instrument.symbol,timeframe:"2H",error:String(error)}));
+   const daily=aggregateGateDailyCandles(sourceRows,Date.now()+serverOffset);
+   if(daily.length)void ingestRealtime(contract,"D",daily,{...streamMeta,derivedFrom:"1H"}).catch(error=>emit("daily-aggregation-failed",{symbol:instrument.symbol,timeframe:"D",error:String(error)}));
   }
   const sourceTime=Number(streamMeta.pushTime)||Date.now()+serverOffset;
   lastBySeries.set(key,last);
@@ -466,4 +483,4 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
  function destroy(){destroyed=true;selectionToken++;for(const timer of retryTimers.values())clearTimeout(timer);retryTimers.clear();for(const job of repairing.values())void job.catch(()=>{});hotCacheChannel?.close();hotSeriesCache.clear();hotMetaCache.clear();hotEmaCache.clear();}
  return Object.freeze({initialize,select,loadOlderHistory,ingestRealtime,resyncLatest,repairUniverse,repairSeries,isSeriesComplete,exportDiagnostics,destroy,get state(){return Object.freeze({...current,serverOffset,rows:activeRows.length,verified:activeVerified});},get serverOffset(){return serverOffset;},get maintenanceState(){const running=repairing.size>0||ingestQueues.size>0||Boolean(universeRepairPromise);return Object.freeze({known:true,backfillRunning:!initialized||running,backfillRetryPending:retryTimers.size>0,maintenanceRunning:running,maintenancePending:false,maintenanceSuspended:isHidden(),destroyed});}});
 }
-export { LABELS as GATE_TIMEFRAMES, WS_INTERVALS as GATE_WS_INTERVALS, TF as GATE_TIMEFRAME_SECONDS, seriesKey as gateSeriesKey, normalize as normalizeGateCandle, gaps as findGateCandleGaps, aligned as countMisalignedGateCandles, expected as expectedGateCandleStart, align as alignGateCandleBoundary, integrity as checkGateSeriesIntegrity, closedRows as getClosedGateCandles, emaArrays as buildGateEmaArrays, merge as dedupeGateCandleBuckets, bucketStartSeconds as gateBucketStartSeconds, bucketEndSeconds as gateBucketEndSeconds };
+export { LABELS as GATE_TIMEFRAMES, WS_INTERVALS as GATE_WS_INTERVALS, TF as GATE_TIMEFRAME_SECONDS, seriesKey as gateSeriesKey, normalize as normalizeGateCandle, gaps as findGateCandleGaps, aligned as countMisalignedGateCandles, expected as expectedGateCandleStart, align as alignGateCandleBoundary, integrity as checkGateSeriesIntegrity, closedRows as getClosedGateCandles, emaArrays as buildGateEmaArrays, merge as dedupeGateCandleBuckets, bucketStartSeconds as gateBucketStartSeconds, bucketEndSeconds as gateBucketEndSeconds, aggregateGateDailyCandles };
