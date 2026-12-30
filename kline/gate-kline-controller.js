@@ -44,7 +44,8 @@ export function aggregateGateDailyCandleFromHourly(input,dayStart,now=Date.now()
  return {t:start,o:rows[0].o,h:Math.max(...rows.map(row=>row.h)),l:Math.min(...rows.map(row=>row.l)),
   c:rows.at(-1).c,v:rows.reduce((sum,row)=>sum+row.v,0),q:rows.reduce((sum,row)=>sum+row.q,0)};
 }
-\nfunction merge(tf,...sets){
+
+function merge(tf,...sets){
  const step=TF[tf],offset=UTC8_OFFSET_MS/1000,map=new Map();
  for(const rows of sets)for(const row of rows||[])if(row&&Number.isFinite(Number(row.t))){
   const sourceT=Number(row.t),bucket=Math.floor((sourceT+offset)/step)*step-offset,previous=map.get(bucket);
@@ -99,7 +100,8 @@ function integrity(rows,tf,now){
 export function createGateKlineController({view,instruments,isHidden=()=>false,onState=()=>{}}={}){
  if(!view||!Array.isArray(instruments)||!instruments.length)throw new TypeError("Gate controller requires a K-line view and instrument catalog");
  let dbPromise=null,serverOffset=0,lastServerSyncAt=0,lastServerSyncAttemptAt=0,initialized=false,destroyed=false,selectionToken=0,current={symbol:"",contract:"",timeframe:"4H"},activeRows=[],activeMeta=null,activeVerified=false,activeKey="";
- const repairing=new Map(),lastBySeries=new Map(),emaBuildVersion=new Map(),ingestQueues=new Map(),retryTimers=new Map(),retryAttempts=new Map();\n const dailyBuildJobs=new Map(),dailyHistoryFetchAt=new Map();
+ const repairing=new Map(),lastBySeries=new Map(),emaBuildVersion=new Map(),ingestQueues=new Map(),retryTimers=new Map(),retryAttempts=new Map();
+ const dailyBuildJobs=new Map(),dailyHistoryFetchAt=new Map();
  const olderHistoryLoads=new Map();
  const hotSeriesCache=new Map(),hotMetaCache=new Map(),HOT_SERIES_LIMIT=8;
  let universeRepairPromise=null,universeRepairAgain=null;
