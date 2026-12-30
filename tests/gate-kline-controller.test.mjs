@@ -99,3 +99,10 @@ test("native daily websocket candles cannot overwrite UTC+8 hourly-derived daily
  assert.match(source,/if\(tf==="D"&&streamMeta\.derivedFrom!=="1H"\)return/);
  assert.match(source,/if\(tf==="1H"\)return refreshLiveDailyFromHourly/);
 });
+
+test("hourly updates arriving during daily aggregation trigger a final rebuild",async()=>{
+ const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
+ assert.match(source,/dailyBuildAgain\.add\(contract\)/);
+ assert.match(source,/if\(dailyBuildAgain\.delete\(contract\)&&!destroyed\)/);
+ assert.match(source,/queueMicrotask\(\(\)=>\{void refreshLiveDailyFromHourly/);
+});
