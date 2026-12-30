@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {buildGateSubscriptionPlan} from "../kline/gate-websocket-subscriptions.js";
 
-test("subscribes every V14 instrument to six native Gate timeframe feeds",()=>{
+test("subscribes every V14 instrument to six native Gate feeds including D; 2H is derived from 1H",()=>{
  const instruments=Array.from({length:11},(_,index)=>({symbol:"S"+index,gateContract:"S"+index+"_USDT"}));
  const plan=buildGateSubscriptionPlan(instruments);
  assert.equal(plan.length,66);
