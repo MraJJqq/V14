@@ -41,7 +41,7 @@ function merge(tf,...sets){
  }
  return [...map.values()].map(item=>item.row).sort((a,b)=>a.t-b.t);
 }
-function gaps(rows,tf){const step=TF[tf],out=[];for(let i=1;i<rows.length;i++){const from=bucketEndSeconds(rows[i-1].t,tf),next=bucketStartSeconds(rows[i].t,tf),count=Math.round((next-from)/step);if(count>0)out.push({from,to:next-step,count});}return out;}
+function gaps(rows,tf){const step=TF[tf],out=[];for(let i=1;i<rows.length;i++){const count=Math.round((rows[i].t-rows[i-1].t)/step)-1;if(count>0)out.push({from:rows[i-1].t+step,to:rows[i].t-step,count});}return out;}
 function aligned(rows,tf){return rows.filter(row=>row.t!==bucketStartSeconds(row.t,tf)).length;}
 function expected(tf,now){return bucketStartSeconds(Math.floor(now/1000),tf)-TF[tf];}
 function closedRows(rows,tf,now){return rows.filter(row=>bucketEndSeconds(row.t,tf)<=now/1000);}
