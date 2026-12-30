@@ -5,7 +5,7 @@ import { isValidHistoryBoundaryProof } from "./history-boundary-proof.js";
 
 const API="https://api.gateio.ws";
 const REST_INTERVALS=Object.freeze({"15m":"15m","30m":"30m","1H":"1h","4H":"4h","8H":"8h","D":"1d"});
-const WS_INTERVALS=Object.freeze({"15m":"15m","30m":"30m","1H":"1h","4H":"4h","8H":"8h"});
+const WS_INTERVALS=Object.freeze({"15m":"15m","30m":"30m","1H":"1h","4H":"4h","8H":"8h","D":"1d"});
 const TF=Object.freeze({"15m":900,"30m":1800,"1H":3600,"2H":7200,"4H":14400,"8H":28800,"D":86400});
 const LABELS=Object.freeze(Object.keys(TF));
 const PAGE=2000,MAX_PAGES=1000,EMA_BUILD_VERSION=4;
@@ -21,7 +21,7 @@ function align(ms,tf){return bucketStartSeconds(Number(ms)/1000,tf)*1000;}
 function normalize(raw){
  let t,o,h,l,c,v,q=0;
  if(Array.isArray(raw)){[t,v,c,h,l,o]=raw;}
- else if(raw&&typeof raw==="object"){t=raw.t??raw.ts??raw.timestamp;o=raw.o??raw.open;h=raw.h??raw.high;l=raw.l??raw.low;c=raw.c??raw.close;v=raw.v??raw.volume;q=raw.sum??raw.turnover??raw.q??raw.a??0;}
+ else if(raw&&typeof raw==="object"){t=raw.t??raw.ts??raw.timestamp;o=raw.o??raw.open;h=raw.h??raw.high;l=raw.l??raw.low;c=raw.c??raw.close;v=raw.v??raw.volume;q=raw.sum??raw.turnover??raw.q??0;}
  t=Number(t);if(t>1e12)t=Math.floor(t/1000);
  const row={t:Math.trunc(t),o:+o,h:+h,l:+l,c:+c,v:+(v??0),q:+(q??0)};
  if(!Number.isSafeInteger(row.t)||row.t<=0||![row.o,row.h,row.l,row.c,row.v,row.q].every(Number.isFinite)||row.o<=0||row.h<Math.max(row.o,row.c,row.l)||row.l>Math.min(row.o,row.c,row.h))return null;
@@ -33,15 +33,6 @@ export function aggregateGateTwoHourCandles(input,now=Date.now()){
  const out=[];
  for(const [start,group] of [...groups].sort((a,b)=>a[0]-b[0])){const first=group.first,second=group.second;if(first&&second)out.push({t:start,o:first.o,h:Math.max(first.h,second.h),l:Math.min(first.l,second.l),c:second.c,v:first.v+second.v,q:first.q+second.q});else if(first&&nowSeconds>=start&&nowSeconds<start+7200)out.push({...first,t:start});}
  return out;
-}
-export function aggregateGateDailyCandles(input,now=Date.now()){
- const nowSeconds=Number(now)/1000,start=bucketStartSeconds(nowSeconds,"D");
- const source=merge("1H",(Array.isArray(input)?input:[]).map(normalize).filter(Boolean));
- const rows=source.filter(row=>row.t>=start&&row.t<start+TF.D&&row.t<=nowSeconds);
- if(!rows.length||rows[0].t!==start)return [];
- for(let i=1;i<rows.length;i++)if(rows[i].t!==rows[i-1].t+TF["1H"])return [];
- const last=rows.at(-1);
- return [{t:start,o:rows[0].o,h:Math.max(...rows.map(row=>row.h)),l:Math.min(...rows.map(row=>row.l)),c:last.c,v:rows.reduce((sum,row)=>sum+row.v,0),q:rows.reduce((sum,row)=>sum+row.q,0)}];
 }
 function merge(tf,...sets){
  const map=new Map();
@@ -316,8 +307,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
    await writeRows(key,rows,"rest-repair",requestStartedAt);
    rows=await readSeries(key);lastBySeries.set(key,rows.at(-1)?.t??0);
    if(tf==="1H"){
-    const daily=aggregateGateDailyCandles(rows,Date.now()+serverOffset);
-    if(daily.length)await ingestRealtime(contractOf(instrument),"D",daily,{derivedFrom:"1H",pushTime:Date.now()+serverOffset});
+    
    }
    const result=integrity(rows,tf,Date.now()+serverOffset);
    const complete=result.ok&&historyBoundaryReached&&isValidHistoryBoundaryProof(historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:rows[0]?.t??null,status:historyBoundaryStatus});
@@ -401,8 +391,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
    const sourceRows=merge("1H",await readSeries(seriesKey(contract,"1H")),rows).slice(-48);
    const derived=aggregateGateTwoHourCandles(sourceRows,Date.now()+serverOffset);
    if(derived.length)void ingestRealtime(contract,"2H",derived,{...streamMeta,derivedFrom:"1H"}).catch(error=>emit("two-hour-aggregation-failed",{symbol:instrument.symbol,timeframe:"2H",error:String(error)}));
-   const daily=aggregateGateDailyCandles(sourceRows,Date.now()+serverOffset);
-   if(daily.length)void ingestRealtime(contract,"D",daily,{...streamMeta,derivedFrom:"1H"}).catch(error=>emit("daily-aggregation-failed",{symbol:instrument.symbol,timeframe:"D",error:String(error)}));
+   
   }
   const sourceTime=Number(streamMeta.pushTime)||Date.now()+serverOffset;
   lastBySeries.set(key,last);
