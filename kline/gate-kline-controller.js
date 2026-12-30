@@ -13,7 +13,8 @@ const historyWindow=tf=>(PAGE-1)*sourceSeconds(tf)*1000;
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const seriesKey=(contract,tf)=>"gate-usdt:"+contract+":"+tf;
 const contractOf=instrument=>String(instrument?.gateContract||instrument?.contract||"");
-const UTC8_OFFSET_MS=8*3600000;\nfunction align(ms,tf){const step=TF[tf]*1000;return Math.floor((ms+UTC8_OFFSET_MS)/step)*step-UTC8_OFFSET_MS;}
+const UTC8_OFFSET_MS=8*3600000;
+function align(ms,tf){const step=TF[tf]*1000;return Math.floor((ms+UTC8_OFFSET_MS)/step)*step-UTC8_OFFSET_MS;}
 function normalize(raw){
  let t,o,h,l,c,v,q=0;
  if(Array.isArray(raw)){[t,v,c,h,l,o]=raw;}
