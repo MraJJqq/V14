@@ -412,6 +412,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
  }
  async function ingestRealtimeNow(contract,tf,incoming,streamMeta={}){
   if(destroyed||!LABELS.includes(tf)||!Array.isArray(incoming)||!incoming.length)return;
+    if(tf==="D"&&streamMeta.derivedFrom!=="1H")return;
   const instrument=instruments.find(item=>contractOf(item)===contract);if(!instrument)return;
   const key=seriesKey(contract,tf);let rows=merge(tf,incoming.map(normalize).filter(Boolean));if(!rows.length)return;
   diagnostics.wsCandles+=rows.length;
