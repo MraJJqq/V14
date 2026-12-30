@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
  normalizeGateCandle, findGateCandleGaps, expectedGateCandleStart,
  alignGateCandleBoundary, countMisalignedGateCandles, checkGateSeriesIntegrity,
- gateBucketStartSeconds, gateBucketEndSeconds, aggregateGateDailyCandles
+ gateBucketStartSeconds, gateBucketEndSeconds
 } from "../kline/gate-kline-controller.js";
 import { buildGateSubscriptionPlan } from "../kline/gate-websocket-subscriptions.js";
 await import("../modules/shared/instrument-catalog.js");
@@ -19,9 +19,9 @@ test("Gate futures candle objects normalize seconds and OHLCV",()=>{
  assert.deepEqual([row.t,row.o,row.h,row.l,row.c,row.v,row.q],[1797638400,100,110,90,105,12,1260]);
  assert.equal(normalizeGateCandle({t:"1797638400",o:"100",h:"90",l:"95",c:"105",v:"1"}),null);
 });
-test("Gate WebSocket amount field maps to quote turnover",()=>{
+test("Gate WebSocket base-amount field is not treated as quote turnover",()=>{
  const row=normalizeGateCandle({t:"1797638400",o:"100",h:"110",l:"90",c:"105",v:"12",a:"1260",w:false});
- assert.deepEqual([row.t,row.o,row.h,row.l,row.c,row.v,row.q],[1797638400,100,110,90,105,12,1260]);
+ assert.deepEqual([row.t,row.o,row.h,row.l,row.c,row.v,row.q],[1797638400,100,110,90,105,12,0]);
 });
 test("Gate history candle arrays use the documented timestamp-volume-close-high-low-open order",()=>{
  const row=normalizeGateCandle(["1797638400","12","105","110","90","100"]);
@@ -47,47 +47,13 @@ test("unified time buckets use UTC+8 midnight for D and exact period ends",()=>{
   assert.equal(gateBucketEndSeconds(start,tf)-start,step);
  }
 });
-test("daily candles are rebuilt from contiguous 1H data on UTC+8 day boundaries",()=>{
- const start=Date.UTC(2026,11,29,16)/1000;
- const hourly=[
-  {t:start,o:100,h:110,l:95,c:105,v:2,q:200},
-  {t:start+3600,o:105,h:115,l:100,c:112,v:3,q:330},
-  {t:start+7200,o:112,h:120,l:108,c:118,v:4,q:472}
- ];
- const daily=aggregateGateDailyCandles(hourly,Date.UTC(2026,11,29,18,30));
- assert.equal(daily.length,1);
- assert.deepEqual([daily[0].t,daily[0].o,daily[0].h,daily[0].l,daily[0].c,daily[0].v,daily[0].q],[start,100,120,95,118,9,1002]);
- assert.deepEqual(aggregateGateDailyCandles([hourly[0],hourly[2]],Date.UTC(2026,11,29,18,30)),[]);
-});
-test("daily candle keeps the latest completed 1H close at the hour boundary",()=>{
- const start=Date.UTC(2026,11,29,16)/1000;
- const hourly=[
-  {t:start,o:100,h:110,l:95,c:105,v:2,q:200},
-  {t:start+3600,o:105,h:115,l:100,c:112,v:3,q:330}
- ];
- const daily=aggregateGateDailyCandles(hourly,(start+7200)*1000);
- assert.equal(daily.length,1);
- assert.deepEqual([daily[0].t,daily[0].o,daily[0].h,daily[0].l,daily[0].c,daily[0].v,daily[0].q],[start,100,115,95,112,5,530]);
-});
-test("daily aggregation rolls over cleanly at UTC+8 midnight",()=>{
- const previousStart=Date.UTC(2026,11,28,16)/1000;
- const currentStart=previousStart+86400;
- const hourly=[
-  {t:currentStart-3600,o:90,h:95,l:88,c:94,v:5,q:470},
-  {t:currentStart,o:100,h:105,l:98,c:103,v:2,q:206}
- ];
- const daily=aggregateGateDailyCandles(hourly,Date.UTC(2026,11,29,16,30));
- assert.equal(daily.length,1);
- assert.deepEqual([daily[0].t,daily[0].o,daily[0].h,daily[0].l,daily[0].c,daily[0].v,daily[0].q],[currentStart,100,105,98,103,2,206]);
- assert.deepEqual(aggregateGateDailyCandles([hourly[0]],Date.UTC(2026,11,29,16,30)),[]);
-});
 test("internal gap detector identifies missing native candles",()=>{
  const rows=[{t:100000,o:1,h:1,l:1,c:1,v:0,q:0},{t:100000+3*3600,o:1,h:1,l:1,c:1,v:0,q:0}];
  assert.deepEqual(findGateCandleGaps(rows,"1H"),[{from:103600,to:107200,count:2}]);
 });
-test("Gate WebSocket plan subscribes native feeds while D is derived from 1H",()=>{
+test("Gate WebSocket plan subscribes all six native feeds including D",()=>{
  const plan=buildGateSubscriptionPlan(INSTRUMENTS.map(x=>({...x,gateContract:GATE_CONTRACTS[x.symbol]})));
- assert.equal(plan.length,55);
- assert.deepEqual([...new Set(plan.map(x=>x.timeframe))],["15m","30m","1H","4H","8H"]);
- assert.equal(plan.some(x=>x.timeframe==="D"),false);
+ assert.equal(plan.length,66);
+ assert.deepEqual([...new Set(plan.map(x=>x.timeframe))],["15m","30m","1H","4H","8H","D"]);
+ assert.equal(plan.some(x=>x.timeframe==="D"),true);
 });
