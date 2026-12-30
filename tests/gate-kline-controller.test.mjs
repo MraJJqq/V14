@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import {
- normalizeGateCandle, aggregateGateTwoHourCandles, findGateCandleGaps, expectedGateCandleStart, buildGateEmaArrays, dedupeGateCandleBuckets
+ normalizeGateCandle, aggregateGateTwoHourCandles, aggregateGateDailyCandleFromHourly, alignGateCandleBoundary, findGateCandleGaps, expectedGateCandleStart, buildGateEmaArrays, dedupeGateCandleBuckets
 } from "../kline/gate-kline-controller.js";
 
 test("2H aggregation uses UTC+8 even-hour boundaries and exact OHLCV sums",()=>{const start=Date.UTC(2026,11,23,0,0,0)/1000,first={t:start,o:100,h:115,l:95,c:110,v:4,q:400},second={t:start+3600,o:110,h:130,l:90,c:120,v:5,q:500};assert.deepEqual(aggregateGateTwoHourCandles([first,second],(start+5400)*1000),[{t:start,o:100,h:130,l:90,c:120,v:9,q:900}]);assert.equal(aggregateGateTwoHourCandles([first,second],(start+5400)*1000)[0].t%7200,0);});
@@ -74,4 +74,28 @@ test("Gate daily candle buckets remain aligned to UTC+8 midnight",()=>{
 test("Gate REST daily history explicitly requests UTC+8",async()=>{
  const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
  assert.match(source,/timezone:tf==="D"\?"utc8":undefined/);
+});
+
+test("all timeframe boundaries use the same UTC+8 alignment rule",()=>{
+ const instant=Date.parse("2026-12-30T09:37:00Z");
+ for(const [tf,step] of [["15m",900],["30m",1800],["1H",3600],["2H",7200],["4H",14400],["8H",28800],["D",86400]]){
+  const expected=(Math.floor((Math.floor(instant/1000)+28800)/step)*step-28800)*1000;
+  assert.equal(alignGateCandleBoundary(instant,tf),expected,tf);
+ }
+});
+test("live daily candle is built from a complete UTC+8 hourly prefix",()=>{
+ const start=Date.UTC(2026,11,29,16,0,0)/1000;
+ const hourly=[
+  {t:start,o:100,h:105,l:99,c:103,v:2,q:200},
+  {t:start+3600,o:103,h:108,l:101,c:106,v:3,q:321},
+  {t:start+7200,o:106,h:110,l:104,c:109,v:4,q:436}
+ ];
+ assert.deepEqual(aggregateGateDailyCandleFromHourly(hourly,start*1000,(start+9000)*1000),
+  {t:start,o:100,h:110,l:99,c:109,v:9,q:957});
+ assert.equal(aggregateGateDailyCandleFromHourly([hourly[0],hourly[2]],start,(start+9000)*1000),null);
+});
+test("native daily websocket candles cannot overwrite UTC+8 hourly-derived daily candles",async()=>{
+ const source=await readFile(new URL("../kline/gate-kline-controller.js",import.meta.url),"utf8");
+ assert.match(source,/if\(tf==="D"&&streamMeta\.derivedFrom!=="1H"\)return/);
+ assert.match(source,/if\(tf==="1H"\)return refreshLiveDailyFromHourly/);
 });
