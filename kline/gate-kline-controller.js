@@ -13,7 +13,7 @@ const historyWindow=tf=>(PAGE-1)*sourceSeconds(tf)*1000;
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const seriesKey=(contract,tf)=>"gate-usdt:"+contract+":"+tf;
 const contractOf=instrument=>String(instrument?.gateContract||instrument?.contract||"");
-function align(ms,tf){const step=TF[tf]*1000,offset=tf==="D"?8*3600000:0;return Math.floor((ms+offset)/step)*step-offset;}
+const UTC8_OFFSET_MS=8*3600000;\nfunction align(ms,tf){const step=TF[tf]*1000;return Math.floor((ms+UTC8_OFFSET_MS)/step)*step-UTC8_OFFSET_MS;}
 function normalize(raw){
  let t,o,h,l,c,v,q=0;
  if(Array.isArray(raw)){[t,v,c,h,l,o]=raw;}
@@ -30,8 +30,21 @@ export function aggregateGateTwoHourCandles(input,now=Date.now()){
  for(const [start,group] of [...groups].sort((a,b)=>a[0]-b[0])){const first=group.first,second=group.second;if(first&&second)out.push({t:start,o:first.o,h:Math.max(first.h,second.h),l:Math.min(first.l,second.l),c:second.c,v:first.v+second.v,q:first.q+second.q});else if(first&&nowSeconds>=start&&nowSeconds<start+7200)out.push({...first,t:start});}
  return out;
 }
-function merge(tf,...sets){
- const step=TF[tf],offset=tf==="D"?8*3600:0,map=new Map();
+
+export function aggregateGateDailyCandleFromHourly(input,dayStart,now=Date.now()){
+ const start=Number(dayStart),nowSeconds=Number(now)/1000,currentHour=Math.floor(nowSeconds/3600)*3600;
+ if(!Number.isSafeInteger(start)||start<=0||start%86400!==16*3600)return null;
+ const expectedCount=Math.floor((currentHour-start)/3600)+1;
+ if(expectedCount<1||expectedCount>24)return null;
+ const rows=merge("1H",(Array.isArray(input)?input:[]).map(normalize).filter(Boolean))
+  .filter(row=>row.t>=start&&row.t<=currentHour);
+ if(rows.length!==expectedCount)return null;
+ for(let i=0;i<rows.length;i++)if(rows[i].t!==start+i*3600)return null;
+ return {t:start,o:rows[0].o,h:Math.max(...rows.map(row=>row.h)),l:Math.min(...rows.map(row=>row.l)),
+  c:rows.at(-1).c,v:rows.reduce((sum,row)=>sum+row.v,0),q:rows.reduce((sum,row)=>sum+row.q,0)};
+}
+\nfunction merge(tf,...sets){
+ const step=TF[tf],offset=UTC8_OFFSET_MS/1000,map=new Map();
  for(const rows of sets)for(const row of rows||[])if(row&&Number.isFinite(Number(row.t))){
   const sourceT=Number(row.t),bucket=Math.floor((sourceT+offset)/step)*step-offset,previous=map.get(bucket);
   if(!previous||Number(row.sourceTime||0)>Number(previous.row.sourceTime||0)||(Number(row.sourceTime||0)===Number(previous.row.sourceTime||0)&&sourceT>=previous.sourceT))map.set(bucket,{row:{...row,t:bucket},sourceT});
@@ -39,8 +52,8 @@ function merge(tf,...sets){
  return [...map.values()].map(item=>item.row).sort((a,b)=>a.t-b.t);
 }
 function gaps(rows,tf){const step=TF[tf],out=[];for(let i=1;i<rows.length;i++){const count=Math.round((rows[i].t-rows[i-1].t)/step)-1;if(count>0)out.push({from:rows[i-1].t+step,to:rows[i].t-step,count});}return out;}
-function aligned(rows,tf){const offset=tf==="D"?8*3600:0;return rows.filter(row=>(row.t+offset)%TF[tf]!==0).length;}
-function expected(tf,now){const step=TF[tf],offset=tf==="D"?8*3600:0;return Math.floor((Math.floor(now/1000)+offset)/step)*step-offset-step;}
+function aligned(rows,tf){const offset=UTC8_OFFSET_MS/1000;return rows.filter(row=>(row.t+offset)%TF[tf]!==0).length;}
+function expected(tf,now){const step=TF[tf],offset=UTC8_OFFSET_MS/1000;return Math.floor((Math.floor(now/1000)+offset)/step)*step-offset-step;}
 function closedRows(rows,tf,now){return rows.filter(row=>row.t+TF[tf]<=now/1000);}
 function emaArrays(rows,tf,now){
  const closed=closedRows(rows,tf,now),calculated=calculateVegasEma(closed),closedByTime=new Map(closed.map((row,index)=>[row.t,index])),out={};
@@ -85,7 +98,7 @@ function integrity(rows,tf,now){
 export function createGateKlineController({view,instruments,isHidden=()=>false,onState=()=>{}}={}){
  if(!view||!Array.isArray(instruments)||!instruments.length)throw new TypeError("Gate controller requires a K-line view and instrument catalog");
  let dbPromise=null,serverOffset=0,lastServerSyncAt=0,lastServerSyncAttemptAt=0,initialized=false,destroyed=false,selectionToken=0,current={symbol:"",contract:"",timeframe:"4H"},activeRows=[],activeMeta=null,activeVerified=false,activeKey="";
- const repairing=new Map(),lastBySeries=new Map(),emaBuildVersion=new Map(),ingestQueues=new Map(),retryTimers=new Map(),retryAttempts=new Map();
+ const repairing=new Map(),lastBySeries=new Map(),emaBuildVersion=new Map(),ingestQueues=new Map(),retryTimers=new Map(),retryAttempts=new Map();\n const dailyBuildJobs=new Map(),dailyHistoryFetchAt=new Map();
  const olderHistoryLoads=new Map();
  const hotSeriesCache=new Map(),hotMetaCache=new Map(),HOT_SERIES_LIMIT=8;
  let universeRepairPromise=null,universeRepairAgain=null;
@@ -372,6 +385,31 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
    return true;
   }catch(error){if(token===selectionToken){const rows=await readSeries(key).catch(()=>[]);const meta=await readMeta(key).catch(()=>null);const quick=integrity(rows,tf,Date.now()+serverOffset),cachedVerified=Boolean(meta?.historyBoundaryReached&&quick.ok&&isValidHistoryBoundaryProof(meta.historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:rows[0]?.t??null,status:meta.historyBoundaryStatus}));await applyView(rows,meta,cachedVerified,token,symbol,contract,tf);emit("selection-failed",{symbol,timeframe:tf,error:String(error)});}return false;}
  }
+ async function refreshLiveDailyFromHourly(contract,streamMeta={}){
+  if(destroyed||dailyBuildJobs.has(contract))return dailyBuildJobs.get(contract)||null;
+  const instrument=instruments.find(item=>contractOf(item)===contract);if(!instrument)return null;
+  const job=(async()=>{
+   const now=Date.now()+serverOffset,dayStart=align(now,"D")/1000,hourKey=seriesKey(contract,"1H");
+   let hourly=await readSeries(hourKey);
+   let daily=aggregateGateDailyCandleFromHourly(hourly,dayStart,now);
+   if(!daily){
+    const lastFetch=dailyHistoryFetchAt.get(contract)||0;
+    if(now-lastFetch<60000)return null;
+    dailyHistoryFetchAt.set(contract,now);
+    const currentHour=align(now,"1H");
+    const [history,latest]=await Promise.all([
+     fetchHistory(contract,"1H",dayStart*1000,(currentHour+3600000)),
+     fetchLatest(contract,"1H")
+    ]);
+    const recovered=merge("1H",hourly,history,latest);
+    if(history.length||latest.length)await writeRows(hourKey,merge("1H",history,latest),"daily-hourly-backfill",now);
+    daily=aggregateGateDailyCandleFromHourly(recovered,dayStart,now);
+   }
+   if(daily)await ingestRealtime(contract,"D",[daily],{...streamMeta,derivedFrom:"1H",pushTime:Number(streamMeta.pushTime)||now});
+   return daily;
+  })().finally(()=>{dailyBuildJobs.delete(contract)});
+  dailyBuildJobs.set(contract,job);return job;
+ }
  async function ingestRealtimeNow(contract,tf,incoming,streamMeta={}){
   if(destroyed||!LABELS.includes(tf)||!Array.isArray(incoming)||!incoming.length)return;
   const instrument=instruments.find(item=>contractOf(item)===contract);if(!instrument)return;
@@ -410,7 +448,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   }
   // Persist asynchronously so IndexedDB latency cannot hold up the live chart or
   // serialize subsequent WebSocket messages behind a storage transaction.
-  const persistence=writeRows(key,rows,"websocket",sourceTime).then(()=>{if(activeKey===key)setHotSeries(key,activeRows)}).catch(async error=>{
+  const persistence=writeRows(key,rows,"websocket",sourceTime).then(()=>{if(activeKey===key)setHotSeries(key,activeRows);if(tf==="1H")return refreshLiveDailyFromHourly(contract,streamMeta)}).catch(async error=>{
    await markIncomplete(key).catch(()=>{});
    emit("realtime-cache-write-failed",{symbol:instrument.symbol,timeframe:tf,error:String(error)});
    try{await repairSeries(instrument,tf);}catch(repairError){emit("realtime-cache-write-repair-failed",{symbol:instrument.symbol,timeframe:tf,error:String(repairError)});}
