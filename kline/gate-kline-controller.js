@@ -41,7 +41,6 @@ export function aggregateGateDailyCandles(input,now=Date.now()){
  if(!rows.length||rows[0].t!==start)return [];
  for(let i=1;i<rows.length;i++)if(rows[i].t!==rows[i-1].t+TF["1H"])return [];
  const last=rows.at(-1);
- if(nowSeconds>=last.t+TF["1H"])return [];
  return [{t:start,o:rows[0].o,h:Math.max(...rows.map(row=>row.h)),l:Math.min(...rows.map(row=>row.l)),c:last.c,v:rows.reduce((sum,row)=>sum+row.v,0),q:rows.reduce((sum,row)=>sum+row.q,0)}];
 }
 function merge(tf,...sets){
