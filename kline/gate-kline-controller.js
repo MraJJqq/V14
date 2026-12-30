@@ -101,7 +101,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
  if(!view||!Array.isArray(instruments)||!instruments.length)throw new TypeError("Gate controller requires a K-line view and instrument catalog");
  let dbPromise=null,serverOffset=0,lastServerSyncAt=0,lastServerSyncAttemptAt=0,initialized=false,destroyed=false,selectionToken=0,current={symbol:"",contract:"",timeframe:"4H"},activeRows=[],activeMeta=null,activeVerified=false,activeKey="";
  const repairing=new Map(),lastBySeries=new Map(),emaBuildVersion=new Map(),ingestQueues=new Map(),retryTimers=new Map(),retryAttempts=new Map();
- const dailyBuildJobs=new Map(),dailyHistoryFetchAt=new Map();
+ const dailyBuildJobs=new Map(),dailyBuildAgain=new Set(),dailyHistoryFetchAt=new Map();
  const olderHistoryLoads=new Map();
  const hotSeriesCache=new Map(),hotMetaCache=new Map(),HOT_SERIES_LIMIT=8;
  let universeRepairPromise=null,universeRepairAgain=null;
@@ -389,7 +389,8 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
   }catch(error){if(token===selectionToken){const rows=await readSeries(key).catch(()=>[]);const meta=await readMeta(key).catch(()=>null);const quick=integrity(rows,tf,Date.now()+serverOffset),cachedVerified=Boolean(meta?.historyBoundaryReached&&quick.ok&&isValidHistoryBoundaryProof(meta.historyBoundaryProof,{key,timeframe:tf,oldestTimestamp:rows[0]?.t??null,status:meta.historyBoundaryStatus}));await applyView(rows,meta,cachedVerified,token,symbol,contract,tf);emit("selection-failed",{symbol,timeframe:tf,error:String(error)});}return false;}
  }
  async function refreshLiveDailyFromHourly(contract,streamMeta={}){
-  if(destroyed||dailyBuildJobs.has(contract))return dailyBuildJobs.get(contract)||null;
+  if(destroyed)return null;
+  if(dailyBuildJobs.has(contract)){dailyBuildAgain.add(contract);return dailyBuildJobs.get(contract)||null;}
   const instrument=instruments.find(item=>contractOf(item)===contract);if(!instrument)return null;
   const job=(async()=>{
    const now=Date.now()+serverOffset,dayStart=align(now,"D")/1000,hourKey=seriesKey(contract,"1H");
@@ -410,12 +411,17 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
    }
    if(daily)await ingestRealtime(contract,"D",[daily],{...streamMeta,derivedFrom:"1H",pushTime:now});
    return daily;
-  })().finally(()=>{dailyBuildJobs.delete(contract)});
+  })().finally(()=>{
+   dailyBuildJobs.delete(contract);
+   if(dailyBuildAgain.delete(contract)&&!destroyed){
+    queueMicrotask(()=>{void refreshLiveDailyFromHourly(contract,streamMeta).catch(error=>emit("daily-aggregation-failed",{contract,error:String(error)}));});
+   }
+  });
   dailyBuildJobs.set(contract,job);return job;
  }
  async function ingestRealtimeNow(contract,tf,incoming,streamMeta={}){
   if(destroyed||!LABELS.includes(tf)||!Array.isArray(incoming)||!incoming.length)return;
-    if(tf==="D"&&streamMeta.derivedFrom!=="1H")return;
+  if(tf==="D"&&streamMeta.derivedFrom!=="1H")return;
   const instrument=instruments.find(item=>contractOf(item)===contract);if(!instrument)return;
   const key=seriesKey(contract,tf);let rows=merge(tf,incoming.map(normalize).filter(Boolean));if(!rows.length)return;
   diagnostics.wsCandles+=rows.length;
