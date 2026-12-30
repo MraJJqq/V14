@@ -405,7 +405,7 @@ export function createGateKlineController({view,instruments,isHidden=()=>false,o
     if(history.length||latest.length)await writeRows(hourKey,merge("1H",history,latest),"daily-hourly-backfill",now);
     daily=aggregateGateDailyCandleFromHourly(recovered,dayStart,now);
    }
-   if(daily)await ingestRealtime(contract,"D",[daily],{...streamMeta,derivedFrom:"1H",pushTime:Number(streamMeta.pushTime)||now});
+   if(daily)await ingestRealtime(contract,"D",[daily],{...streamMeta,derivedFrom:"1H",pushTime:now});
    return daily;
   })().finally(()=>{dailyBuildJobs.delete(contract)});
   dailyBuildJobs.set(contract,job);return job;
