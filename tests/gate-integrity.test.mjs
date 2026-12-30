@@ -19,6 +19,10 @@ test("Gate futures candle objects normalize seconds and OHLCV",()=>{
  assert.deepEqual([row.t,row.o,row.h,row.l,row.c,row.v,row.q],[1797638400,100,110,90,105,12,1260]);
  assert.equal(normalizeGateCandle({t:"1797638400",o:"100",h:"90",l:"95",c:"105",v:"1"}),null);
 });
+test("Gate WebSocket amount field maps to quote turnover",()=>{
+ const row=normalizeGateCandle({t:"1797638400",o:"100",h:"110",l:"90",c:"105",v:"12",a:"1260",w:false});
+ assert.deepEqual([row.t,row.o,row.h,row.l,row.c,row.v,row.q],[1797638400,100,110,90,105,12,1260]);
+});
 test("Gate history candle arrays use the documented timestamp-volume-close-high-low-open order",()=>{
  const row=normalizeGateCandle(["1797638400","12","105","110","90","100"]);
  assert.deepEqual([row.t,row.o,row.h,row.l,row.c,row.v],[1797638400,100,110,90,105,12]);
